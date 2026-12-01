@@ -142,10 +142,12 @@ test.describe('Prompt 05: Advanced Features, Image/Video Export & PWA Acceptance
     await expect(page.getByTestId('simulated-keyboard-overlay')).toBeVisible();
 
     await bar.getByLabel('Video aspect ratio').selectOption('4:5');
-    await page.getByTestId('export-video-btn').click();
-    await expect(page.getByTestId('premium-upgrade-modal')).toBeVisible();
-    await page.getByTestId('upgrade-checkout-btn').click();
-    await expect(page.getByTestId('billing-provider-notice')).toBeVisible();
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-video-btn').click(),
+    ]);
+    expect(dl.suggestedFilename()).toMatch(/\.(mp4|webm|html)$/);
+    await expect(page.getByTestId('video-export-success')).toBeVisible();
   });
 
   test('9-category template library supports saving, duplicating, and applying templates', async ({

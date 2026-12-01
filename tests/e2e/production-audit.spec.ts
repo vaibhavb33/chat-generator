@@ -108,14 +108,10 @@ test.describe('Complete Production Audit (All 10 Generators)', () => {
       await saveBtn.click();
       await expect(page.getByTestId('save-chat-toast')).toBeVisible();
 
-      // 5. Verify Pricing / Upgrade Modal
-      await page.getByTestId('header-upgrade-pro-btn').click();
-      const upgradeModal = page.getByTestId('premium-upgrade-modal');
-      await expect(upgradeModal).toBeVisible();
-      await expect(upgradeModal.getByTestId('plan-card-monthly')).toBeVisible();
-      await upgradeModal.getByTestId('upgrade-checkout-btn').click();
-      await expect(upgradeModal.getByTestId('billing-provider-notice')).toBeVisible();
-      await upgradeModal.getByRole('button', { name: 'Close dialog' }).click();
+      // 5. Verify Header Preview / Export controls work with zero upgrade popups
+      await expect(page.getByTestId('header-upgrade-pro-btn')).toHaveCount(0);
+      await expect(page.getByTestId('header-preview-btn')).toBeVisible();
+      await expect(page.getByTestId('header-export-btn')).toBeVisible();
 
       // 6. Export Engine vs Live Preview Comparison (PNG, JPG, WebP)
       const previewBox = await surface.evaluate((el) => {

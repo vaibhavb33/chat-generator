@@ -2,6 +2,8 @@
 
 import { create } from 'zustand';
 import type {
+  CarouselExportSlide,
+  CharacterProfile,
   ChatListRow,
   Conversation,
   DeviceFramePreset,
@@ -22,11 +24,14 @@ import type {
 import { createDefaultTheme, createSeedProject } from '@/core/engine/seedData';
 import { parseScreenplayText } from '@/core/engine/scriptParser';
 import {
+  deleteCharacterFromIndexedDb,
   deleteCustomTemplateFromIndexedDb,
   deleteProjectFromIndexedDb,
   listCustomTemplates,
+  listSavedCharacters,
   listSavedProjects,
   loadLatestProjectForPlatform,
+  saveCharacterToIndexedDb,
   saveCustomTemplateToIndexedDb,
   saveProjectToIndexedDb,
 } from '@/core/storage/indexedDb';
@@ -41,6 +46,7 @@ export type EditorLeftTab =
   | 'participants'
   | 'media'
   | 'templates'
+  | 'characters'
   | 'animation'
   | 'appearance'
   | 'timeline';
@@ -54,6 +60,13 @@ export interface StudioStore {
   future: Project[];
   savedProjects: Project[];
   customTemplates: Template[];
+  characters: CharacterProfile[];
+  cloudUser: { id: string; email: string; displayName: string } | null;
+  cloudAuthLoading: boolean;
+  cloudAuthError: string | null;
+  cloudSyncToken: string;
+  cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  cloudSyncMessage: string | null;
   saveStatus: SaveStatus;
   lastSavedAt: string | null;
   isHydrating: boolean;
@@ -74,6 +87,7 @@ export interface StudioStore {
     timelineVisibleCount: number;
     previewMode: boolean;
     isTypingPreview: boolean;
+    previewBackdropCss?: string | null;
   };
 
   initPlatform: (platformId: string) => Promise<void>;
@@ -215,10 +229,54 @@ export interface StudioStore {
   pauseTimeline: () => void;
   resetTimeline: () => void;
   stepTimelineForward: () => void;
+  setTimelineVisibleCount: (count: number) => void;
   setTimelineDelayMs: (ms: number) => void;
   updateVideoOptions: (
     patch: Partial<NonNullable<Project['timeline']['videoOptions']>>
   ) => void;
+
+  // Phase 6: Multi-Slide Carousel Controls
+  ensureCarouselSlides: () => void;
+  addCarouselSlide: (title?: string) => void;
+  duplicateCarouselSlide: (slideId: string) => void;
+  deleteCarouselSlide: (slideId: string) => void;
+  moveCarouselSlide: (slideId: string, direction: 'up' | 'down') => void;
+  updateCarouselSlide: (slideId: string, patch: Partial<CarouselExportSlide>) => void;
+
+  // Phase 8: Reusable Character Library Controls
+  saveCharacter: (char: Omit<CharacterProfile, 'createdAt' | 'updatedAt'> & { createdAt?: string }) => Promise<void>;
+  duplicateCharacter: (characterId: string) => Promise<void>;
+  deleteCharacter: (characterId: string) => Promise<void>;
+  importCharacters: (chars: CharacterProfile[]) => Promise<number>;
+  applyCharacterToConversation: (
+    characterId: string,
+    mode?: boolean | 'contact' | 'self' | 'add_member'
+  ) => void;
+
+  // Phase 4: AI Generated Script Application
+  applyAiScriptResult: (
+    payload: {
+      title?: string;
+      caption?: string;
+      participants: Array<{ name: string; isSelf: boolean }>;
+      messages: Array<{ speaker: string; text: string; timestampLabel: string }>;
+    },
+    mode?: 'replace' | 'append'
+  ) => void;
+
+  // Phase 11: Free User Account Auth & Optional Cloud Sync
+  refreshCloudSession: () => Promise<void>;
+  registerCloudAccount: (input: {
+    email: string;
+    password: string;
+    displayName?: string;
+  }) => Promise<boolean>;
+  loginCloudAccount: (input: { email: string; password: string }) => Promise<boolean>;
+  logoutCloudAccount: () => Promise<void>;
+  setCloudSyncToken: (token: string) => void;
+  pushToCloud: () => Promise<void>;
+  pullFromCloud: () => Promise<void>;
+
   clearError: () => void;
 }
 
@@ -279,6 +337,13 @@ export const useStudioStore = create<StudioStore>((set, get) => {
     future: [],
     savedProjects: [],
     customTemplates: [],
+    characters: [],
+    cloudUser: null,
+    cloudAuthLoading: false,
+    cloudAuthError: null,
+    cloudSyncToken: '',
+    cloudSyncStatus: 'idle',
+    cloudSyncMessage: null,
     saveStatus: 'saved',
     lastSavedAt: null,
     isHydrating: false,
@@ -299,6 +364,7 @@ export const useStudioStore = create<StudioStore>((set, get) => {
       timelineVisibleCount: 999,
       previewMode: false,
       isTypingPreview: false,
+      previewBackdropCss: null,
     },
 
     initPlatform: async (platformId) => {
@@ -320,9 +386,10 @@ export const useStudioStore = create<StudioStore>((set, get) => {
       try {
         const stored = await loadLatestProjectForPlatform(platformId);
         const initial = stored ?? createSeedProject(platformId);
-        const [allSaved, allCustomTemplates] = await Promise.all([
+        const [allSaved, allCustomTemplates, allCharacters] = await Promise.all([
           listSavedProjects(),
           listCustomTemplates(),
+          listSavedCharacters(),
         ]);
 
         // Never overwrite edits made by the user while IndexedDB was loading
@@ -333,6 +400,7 @@ export const useStudioStore = create<StudioStore>((set, get) => {
           set({
             savedProjects: allSaved,
             customTemplates: allCustomTemplates,
+            characters: allCharacters,
             isHydrating: false,
           });
           return;
@@ -345,6 +413,7 @@ export const useStudioStore = create<StudioStore>((set, get) => {
           future: [],
           savedProjects: allSaved,
           customTemplates: allCustomTemplates,
+          characters: allCharacters,
           saveStatus: 'saved',
           lastSavedAt: initial.updatedAt,
           isHydrating: false,
@@ -1906,6 +1975,14 @@ export const useStudioStore = create<StudioStore>((set, get) => {
         ui: { ...s.ui, timelineVisibleCount: curr + 1 },
       }));
     },
+    setTimelineVisibleCount: (count) =>
+      set((s) => ({
+        ui: {
+          ...s.ui,
+          isPlayingTimeline: false,
+          timelineVisibleCount: Math.max(1, count),
+        },
+      })),
     setTimelineDelayMs: (defaultMessageDelayMs) =>
       commitMutation((prev) => ({
         ...prev,
@@ -1925,10 +2002,519 @@ export const useStudioStore = create<StudioStore>((set, get) => {
             simulateVoicePlayback:
               prev.timeline.videoOptions?.simulateVoicePlayback ?? true,
             perMessageDelays: prev.timeline.videoOptions?.perMessageDelays ?? {},
+            ...prev.timeline.videoOptions,
             ...patch,
           },
         },
       })),
+
+    ensureCarouselSlides: () => {
+      const conv = getActiveConversation(get().project);
+      if (get().project.carouselSlides && get().project.carouselSlides!.length > 0) return;
+      const msgTotal = Math.max(1, conv.messages.length);
+      const mid = Math.max(1, Math.ceil(msgTotal / 2));
+      commitMutation((prev) => ({
+        ...prev,
+        carouselSlides: [
+          {
+            id: `cslide_${Date.now()}_1`,
+            title: 'Slide 1 — Hook',
+            subtitle: conv.title,
+            messageStartIndex: 0,
+            messageEndIndex: mid,
+          },
+          {
+            id: `cslide_${Date.now()}_2`,
+            title: 'Slide 2 — Reveal',
+            subtitle: conv.title,
+            messageStartIndex: Math.max(0, mid - 1),
+            messageEndIndex: msgTotal,
+          },
+        ],
+      }));
+    },
+
+    addCarouselSlide: (title) => {
+      commitMutation((prev) => {
+        const slides = prev.carouselSlides ?? [];
+        const conv = getActiveConversation(prev);
+        const total = conv.messages.length;
+        return {
+          ...prev,
+          carouselSlides: [
+            ...slides,
+            {
+              id: `cslide_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              title: title?.trim() || `Slide ${slides.length + 1}`,
+              subtitle: prev.title,
+              messageStartIndex: 0,
+              messageEndIndex: total,
+            },
+          ],
+        };
+      });
+    },
+
+    duplicateCarouselSlide: (slideId) => {
+      commitMutation((prev) => {
+        const slides = prev.carouselSlides ?? [];
+        const idx = slides.findIndex((s) => s.id === slideId);
+        if (idx === -1) return prev;
+        const src = slides[idx];
+        const copy: CarouselExportSlide = {
+          ...src,
+          id: `cslide_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          title: `${src.title} (Copy)`,
+        };
+        const next = [...slides];
+        next.splice(idx + 1, 0, copy);
+        return { ...prev, carouselSlides: next };
+      });
+    },
+
+    deleteCarouselSlide: (slideId) => {
+      commitMutation((prev) => ({
+        ...prev,
+        carouselSlides: (prev.carouselSlides ?? []).filter((s) => s.id !== slideId),
+      }));
+    },
+
+    moveCarouselSlide: (slideId, direction) => {
+      commitMutation((prev) => {
+        const slides = [...(prev.carouselSlides ?? [])];
+        const idx = slides.findIndex((s) => s.id === slideId);
+        if (idx === -1) return prev;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= slides.length) return prev;
+        const [item] = slides.splice(idx, 1);
+        slides.splice(targetIdx, 0, item);
+        return { ...prev, carouselSlides: slides };
+      });
+    },
+
+    updateCarouselSlide: (slideId, patch) => {
+      commitMutation((prev) => ({
+        ...prev,
+        carouselSlides: (prev.carouselSlides ?? []).map((s) =>
+          s.id === slideId ? { ...s, ...patch } : s
+        ),
+      }));
+    },
+
+    saveCharacter: async (char) => {
+      const now = new Date().toISOString();
+      const record: CharacterProfile = {
+        ...char,
+        createdAt: char.createdAt ?? now,
+        updatedAt: now,
+      };
+      await saveCharacterToIndexedDb(record);
+      const list = await listSavedCharacters();
+      set({ characters: list });
+    },
+
+    duplicateCharacter: async (characterId) => {
+      const target = get().characters.find((c) => c.id === characterId);
+      if (!target) return;
+      const now = new Date().toISOString();
+      const copy: CharacterProfile = {
+        ...target,
+        id: `char_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        characterName: `${target.characterName} (Copy)`,
+        displayName: `${target.displayName} (Copy)`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveCharacterToIndexedDb(copy);
+      const list = await listSavedCharacters();
+      set({ characters: list });
+    },
+
+    deleteCharacter: async (characterId) => {
+      await deleteCharacterFromIndexedDb(characterId);
+      const list = await listSavedCharacters();
+      set({ characters: list });
+    },
+
+    importCharacters: async (chars) => {
+      let imported = 0;
+      const now = new Date().toISOString();
+      for (const c of chars) {
+        if (!c || typeof c.displayName !== 'string') continue;
+        await saveCharacterToIndexedDb({
+          id: c.id || `char_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          characterName: c.characterName || c.displayName,
+          displayName: c.displayName,
+          username: c.username,
+          avatarDataUrl: c.avatarDataUrl,
+          description: c.description,
+          preferredRole: c.preferredRole || 'contact',
+          colorHex: c.colorHex || '#4F46E5',
+          createdAt: c.createdAt || now,
+          updatedAt: now,
+        });
+        imported += 1;
+      }
+      const list = await listSavedCharacters();
+      set({ characters: list });
+      return imported;
+    },
+
+    applyCharacterToConversation: (characterId, mode = false) => {
+      const char = get().characters.find((c) => c.id === characterId);
+      if (!char) return;
+      const resolvedMode: 'contact' | 'self' | 'add_member' =
+        mode === true || mode === 'self'
+          ? 'self'
+          : mode === 'add_member'
+            ? 'add_member'
+            : 'contact';
+      commitMutation((prev) => {
+        const conv = getActiveConversation(prev);
+        const existingTargetId =
+          resolvedMode === 'add_member'
+            ? undefined
+            : resolvedMode === 'self'
+              ? conv.selfParticipantId
+              : prev.cast.find((p) => p.id !== conv.selfParticipantId)?.id;
+        const newPartId =
+          existingTargetId || `part_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        const updatedParticipant: Participant = {
+          id: newPartId,
+          displayName: char.displayName,
+          handle: char.username,
+          avatarDataUrl: char.avatarDataUrl,
+          avatarFallbackColor: char.colorHex || '#4F46E5',
+          nameColorHex: char.colorHex || '#4F46E5',
+          bioStatus: char.description,
+          verifiedBadge: 'none',
+        };
+        const hasPart = prev.cast.some((p) => p.id === newPartId);
+        const nextCast = hasPart
+          ? prev.cast.map((p) => (p.id === newPartId ? { ...p, ...updatedParticipant } : p))
+          : [...prev.cast, updatedParticipant];
+        return {
+          ...prev,
+          cast: nextCast,
+          conversations: prev.conversations.map((c) =>
+            c.id === prev.activeConversationId
+              ? {
+                  ...c,
+                  participantIds: hasPart ? c.participantIds : [...c.participantIds, newPartId],
+                  selfParticipantId: resolvedMode === 'self' ? newPartId : c.selfParticipantId,
+                }
+              : c
+          ),
+        };
+      });
+    },
+
+    applyAiScriptResult: (payload, mode = 'replace') => {
+      commitMutation((prev) => {
+        const colors = ['#4F46E5', '#059669', '#2563EB', '#DB2777', '#D97706'];
+        const activeConv = getActiveConversation(prev);
+
+        if (mode === 'append') {
+          const existingByName = new Map(
+            prev.cast.map((p) => [p.displayName.toLowerCase(), p.id])
+          );
+          const extraParticipants: Participant[] = [];
+          for (let idx = 0; idx < payload.participants.length; idx++) {
+            const p = payload.participants[idx];
+            if (!existingByName.has(p.name.toLowerCase())) {
+              const id = p.isSelf ? activeConv.selfParticipantId : `part_ai_${Date.now()}_${idx}`;
+              if (!prev.cast.some((c) => c.id === id)) {
+                extraParticipants.push({
+                  id,
+                  displayName: p.name,
+                  handle: `@${p.name.toLowerCase().replace(/\s+/g, '')}`,
+                  avatarFallbackColor: colors[(prev.cast.length + idx) % colors.length],
+                  nameColorHex: colors[(prev.cast.length + idx) % colors.length],
+                  verifiedBadge: 'none',
+                });
+              }
+              existingByName.set(p.name.toLowerCase(), id);
+            }
+          }
+          const nextCast = [...prev.cast, ...extraParticipants];
+          const appended: Message[] = payload.messages.map((m, idx) => ({
+            id: `msg_ai_${Date.now()}_${idx}`,
+            senderId:
+              existingByName.get(m.speaker.toLowerCase()) ??
+              prev.cast[0]?.id ??
+              activeConv.selfParticipantId,
+            type: 'text',
+            text: m.text,
+            timestampLabel: m.timestampLabel || '9:41 AM',
+            attachments: [],
+            reactions: [],
+            readReceipt: { status: 'read' },
+          }));
+
+          return {
+            ...prev,
+            cast: nextCast,
+            conversations: prev.conversations.map((c) =>
+              c.id === prev.activeConversationId
+                ? {
+                    ...c,
+                    participantIds: nextCast.map((p) => p.id),
+                    messages: [...c.messages, ...appended],
+                    postMeta:
+                      payload.caption && c.postMeta
+                        ? { ...c.postMeta, caption: payload.caption }
+                        : c.postMeta,
+                  }
+                : c
+            ),
+          };
+        }
+
+        const nextCast: Participant[] = payload.participants.map((p, idx) => ({
+          id: p.isSelf ? 'part_self' : `part_ai_${idx}`,
+          displayName: p.name,
+          handle: `@${p.name.toLowerCase().replace(/\s+/g, '')}`,
+          avatarFallbackColor: colors[idx % colors.length],
+          nameColorHex: colors[idx % colors.length],
+          verifiedBadge: 'none',
+          isSelfDefault: p.isSelf,
+        }));
+        const selfPart = nextCast.find((p) => p.isSelfDefault) ?? nextCast[nextCast.length - 1];
+        const byName = new Map(nextCast.map((p) => [p.displayName.toLowerCase(), p.id]));
+        const messages: Message[] = payload.messages.map((m, idx) => ({
+          id: `msg_ai_${Date.now()}_${idx}`,
+          senderId: byName.get(m.speaker.toLowerCase()) ?? nextCast[0]?.id ?? 'part_self',
+          type: 'text',
+          text: m.text,
+          timestampLabel: m.timestampLabel || '9:41 AM',
+          attachments: [],
+          reactions: [],
+          readReceipt: { status: 'read' },
+        }));
+        return {
+          ...prev,
+          title: payload.title || prev.title,
+          cast: nextCast,
+          conversations: prev.conversations.map((c) =>
+            c.id === prev.activeConversationId
+              ? {
+                  ...c,
+                  participantIds: nextCast.map((p) => p.id),
+                  selfParticipantId: selfPart?.id ?? c.selfParticipantId,
+                  messages,
+                  postMeta:
+                    payload.caption && c.postMeta
+                      ? { ...c.postMeta, caption: payload.caption }
+                      : c.postMeta,
+                }
+              : c
+          ),
+        };
+      });
+    },
+
+    refreshCloudSession: async () => {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          user?: { id: string; email: string; displayName: string } | null;
+        };
+        set({ cloudUser: data.authenticated ? (data.user ?? null) : null });
+      } catch {
+        // Ignore network offline errors during passive session check
+      }
+    },
+
+    registerCloudAccount: async ({ email, password, displayName }) => {
+      set({ cloudAuthLoading: true, cloudAuthError: null });
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, displayName }),
+        });
+        const data = (await res.json()) as {
+          user?: { id: string; email: string; displayName: string };
+          error?: string;
+        };
+        if (!res.ok || !data.user) {
+          set({
+            cloudAuthLoading: false,
+            cloudAuthError: data.error || 'Account registration failed.',
+          });
+          return false;
+        }
+        set({
+          cloudUser: data.user,
+          cloudAuthLoading: false,
+          cloudAuthError: null,
+          cloudSyncStatus: 'idle',
+          cloudSyncMessage: `Account created & signed in as ${data.user.email}.`,
+        });
+        return true;
+      } catch (err) {
+        set({
+          cloudAuthLoading: false,
+          cloudAuthError: err instanceof Error ? err.message : 'Account registration failed.',
+        });
+        return false;
+      }
+    },
+
+    loginCloudAccount: async ({ email, password }) => {
+      set({ cloudAuthLoading: true, cloudAuthError: null });
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        const data = (await res.json()) as {
+          user?: { id: string; email: string; displayName: string };
+          error?: string;
+        };
+        if (!res.ok || !data.user) {
+          set({
+            cloudAuthLoading: false,
+            cloudAuthError: data.error || 'Invalid email or password.',
+          });
+          return false;
+        }
+        set({
+          cloudUser: data.user,
+          cloudAuthLoading: false,
+          cloudAuthError: null,
+          cloudSyncStatus: 'idle',
+          cloudSyncMessage: `Signed in as ${data.user.email}.`,
+        });
+        return true;
+      } catch (err) {
+        set({
+          cloudAuthLoading: false,
+          cloudAuthError: err instanceof Error ? err.message : 'Sign-in failed.',
+        });
+        return false;
+      }
+    },
+
+    logoutCloudAccount: async () => {
+      set({ cloudAuthLoading: true });
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      } finally {
+        set({
+          cloudUser: null,
+          cloudAuthLoading: false,
+          cloudAuthError: null,
+          cloudSyncStatus: 'idle',
+          cloudSyncMessage: 'Signed out. Local IndexedDB projects and characters remain saved.',
+        });
+      }
+    },
+
+    setCloudSyncToken: (cloudSyncToken) => set({ cloudSyncToken }),
+
+    pushToCloud: async () => {
+      const hasSession = Boolean(get().cloudUser);
+      const token = get().cloudSyncToken.trim();
+      if (!hasSession && token.length < 24) {
+        set({
+          cloudSyncStatus: 'error',
+          cloudSyncMessage:
+            'Sign in to a free account or enter a private sync token of at least 24 characters.',
+        });
+        return;
+      }
+      set({ cloudSyncStatus: 'syncing', cloudSyncMessage: null });
+      try {
+        await get().saveNow();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (!hasSession && token.length >= 24) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers,
+          body: JSON.stringify({
+            projects: get().savedProjects,
+            characters: get().characters,
+          }),
+        });
+        const data = (await res.json()) as { projects?: Project[]; characters?: CharacterProfile[]; error?: string };
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        set({
+          cloudSyncStatus: 'synced',
+          cloudSyncMessage: `Synced ${data.projects?.length ?? 0} projects & ${data.characters?.length ?? 0} characters to private cloud storage.`,
+        });
+      } catch (err) {
+        set({
+          cloudSyncStatus: 'error',
+          cloudSyncMessage: err instanceof Error ? err.message : 'Cloud sync failed.',
+        });
+      }
+    },
+
+    pullFromCloud: async () => {
+      const hasSession = Boolean(get().cloudUser);
+      const token = get().cloudSyncToken.trim();
+      if (!hasSession && token.length < 24) {
+        set({
+          cloudSyncStatus: 'error',
+          cloudSyncMessage:
+            'Sign in to a free account or enter a private sync token of at least 24 characters.',
+        });
+        return;
+      }
+      set({ cloudSyncStatus: 'syncing', cloudSyncMessage: null });
+      try {
+        const headers: Record<string, string> = {};
+        if (!hasSession && token.length >= 24) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/sync', {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers,
+        });
+        const data = (await res.json()) as {
+          projects?: Project[];
+          characters?: CharacterProfile[];
+          error?: string;
+        };
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        if (Array.isArray(data.projects)) {
+          for (const p of data.projects) {
+            await saveProjectToIndexedDb(p);
+          }
+        }
+        if (Array.isArray(data.characters)) {
+          for (const c of data.characters) {
+            await saveCharacterToIndexedDb(c);
+          }
+        }
+        const [allSaved, allChars] = await Promise.all([
+          listSavedProjects(),
+          listSavedCharacters(),
+        ]);
+        set({
+          savedProjects: allSaved,
+          characters: allChars,
+          cloudSyncStatus: 'synced',
+          cloudSyncMessage: `Restored ${data.projects?.length ?? 0} projects & ${data.characters?.length ?? 0} characters from private cloud storage.`,
+        });
+      } catch (err) {
+        set({
+          cloudSyncStatus: 'error',
+          cloudSyncMessage: err instanceof Error ? err.message : 'Cloud restore failed.',
+        });
+      }
+    },
+
     clearError: () => set({ errorMessage: null }),
   };
 });

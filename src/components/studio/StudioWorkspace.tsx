@@ -39,11 +39,8 @@ const ConfirmClearModal = dynamic(
   () => import('@/components/studio/StudioModals').then((m) => m.ConfirmClearModal),
   { ssr: false }
 );
-const PremiumUpgradeModal = dynamic(
-  () =>
-    import('@/components/studio/PremiumUpgradeModal').then(
-      (m) => m.PremiumUpgradeModal
-    ),
+const AiMagicWriteModal = dynamic(
+  () => import('@/components/studio/AiMagicWriteModal').then((m) => m.AiMagicWriteModal),
   { ssr: false }
 );
 
@@ -81,6 +78,7 @@ export function StudioWorkspace({ platformId }: { platformId: string }) {
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [mobilePanelMode, setMobilePanelMode] = useState<'content' | 'style' | 'closed'>('content');
 
@@ -170,6 +168,7 @@ export function StudioWorkspace({ platformId }: { platformId: string }) {
         onOpenExport={() => setExportModalOpen(true)}
         onOpenTemplates={() => setTemplatesModalOpen(true)}
         onOpenProjects={() => setProjectsModalOpen(true)}
+        onOpenAiWrite={() => setAiModalOpen(true)}
       />
 
       {activeError && (
@@ -354,7 +353,7 @@ export function StudioWorkspace({ platformId }: { platformId: string }) {
         onOpenChange={setConfirmClearOpen}
         onConfirm={clearAllMessages}
       />
-      <PremiumUpgradeModal />
+      <AiMagicWriteModal open={aiModalOpen} onOpenChange={setAiModalOpen} />
     </div>
   );
 }

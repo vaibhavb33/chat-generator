@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
-  Crown,
+  Download,
+  Eye,
   Film,
   FolderOpen,
   Layers,
@@ -16,6 +17,7 @@ import {
   Smartphone,
   Sun,
   Undo2,
+  Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,19 +25,21 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/primitives';
-import { useBillingStore } from '@/core/billing/entitlements';
 import { GENERATOR_MANIFESTS, GENERATOR_MAP } from '@/core/registry/generators';
 import { useStudioStore } from '@/core/store/useStudioStore';
 import type { DeviceType } from '@/core/types';
 import { cn } from '@/lib/utils';
 
 export function StudioTopBar({
+  onOpenExport,
   onOpenTemplates,
   onOpenProjects,
+  onOpenAiWrite,
 }: {
   onOpenExport?: () => void;
   onOpenTemplates: () => void;
   onOpenProjects: () => void;
+  onOpenAiWrite?: () => void;
 }) {
   const router = useRouter();
   const project = useStudioStore((s) => s.project);
@@ -49,10 +53,8 @@ export function StudioTopBar({
   const setDeviceType = useStudioStore((s) => s.setDeviceType);
   const setAppearance = useStudioStore((s) => s.setAppearance);
   const setTimelineOpen = useStudioStore((s) => s.setTimelineOpen);
+  const setEditorOpen = useStudioStore((s) => s.setEditorOpen);
   const setProjectTitle = useStudioStore((s) => s.setProjectTitle);
-
-  const activePlan = useBillingStore((s) => s.activePlan);
-  const openUpgradeModal = useBillingStore((s) => s.openUpgradeModal);
 
   const activeDevice: DeviceType =
     project.theme.deviceType ??
@@ -251,6 +253,20 @@ export function StudioTopBar({
             <TooltipContent>Redo (Cmd+Shift+Z)</TooltipContent>
           </Tooltip>
 
+          {onOpenAiWrite && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="topbar-ai-magic-write-btn"
+              onClick={onOpenAiWrite}
+              className="hidden sm:inline-flex text-indigo-700 dark:text-indigo-300"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">AI Write</span>
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -284,17 +300,30 @@ export function StudioTopBar({
             <span className="hidden lg:inline">Video</span>
           </Button>
 
-          {activePlan === 'free' && (
+          <Button
+            type="button"
+            variant={ui.previewMode || !ui.editorOpen ? 'secondary' : 'ghost'}
+            size="sm"
+            data-testid="header-preview-btn"
+            onClick={() => setEditorOpen(!ui.editorOpen || ui.previewMode)}
+            aria-pressed={ui.previewMode || !ui.editorOpen}
+            className="hidden md:inline-flex"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Preview</span>
+          </Button>
+
+          {onOpenExport && (
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              data-testid="header-upgrade-pro-btn"
-              onClick={() => openUpgradeModal('video_export')}
-              className="border-amber-300/80 bg-amber-50/70 text-amber-800 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+              variant="gradient"
+              data-testid="header-export-btn"
+              onClick={onOpenExport}
+              className="hidden sm:inline-flex"
             >
-              <Crown className="h-3.5 w-3.5 text-amber-500" />
-              <span>Pro</span>
+              <Download className="h-3.5 w-3.5" />
+              <span>Export</span>
             </Button>
           )}
         </div>

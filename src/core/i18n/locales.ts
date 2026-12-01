@@ -6,7 +6,10 @@ export type SupportedLocaleCode =
   | 'fr'
   | 'de'
   | 'ar'
-  | 'id';
+  | 'id'
+  | 'ja'
+  | 'tr'
+  | 'zh-CN';
 
 export interface LocaleConfig {
   code: SupportedLocaleCode;
@@ -154,6 +157,54 @@ export const LOCALES: Record<SupportedLocaleCode, LocaleConfig> = {
       delivered: 'Terkirim',
       read: 'Dibaca',
       messagePlaceholder: 'Pesan',
+    },
+  },
+  ja: {
+    code: 'ja',
+    hreflang: 'ja',
+    label: 'Japanese',
+    nativeName: '日本語',
+    direction: 'ltr',
+    published: false,
+    uiStrings: {
+      online: 'オンライン',
+      typing: '入力中...',
+      today: '今日',
+      delivered: '配信済み',
+      read: '既読',
+      messagePlaceholder: 'メッセージ',
+    },
+  },
+  tr: {
+    code: 'tr',
+    hreflang: 'tr',
+    label: 'Turkish',
+    nativeName: 'Türkçe',
+    direction: 'ltr',
+    published: false,
+    uiStrings: {
+      online: 'çevrimiçi',
+      typing: 'yazıyor...',
+      today: 'Bugün',
+      delivered: 'İletildi',
+      read: 'Okundu',
+      messagePlaceholder: 'Mesaj',
+    },
+  },
+  'zh-CN': {
+    code: 'zh-CN',
+    hreflang: 'zh-Hans',
+    label: 'Simplified Chinese',
+    nativeName: '简体中文',
+    direction: 'ltr',
+    published: false,
+    uiStrings: {
+      online: '在线',
+      typing: '正在输入...',
+      today: '今天',
+      delivered: '已送达',
+      read: '已读',
+      messagePlaceholder: '消息',
     },
   },
 };

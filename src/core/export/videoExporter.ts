@@ -10,6 +10,7 @@ export interface VideoExportResult {
   heightPx: number;
   fps: number;
   durationMs: number;
+  previewUrl?: string;
 }
 
 export interface VideoCapabilityReport {
@@ -17,14 +18,15 @@ export interface VideoCapabilityReport {
   preferredMimeType: string | null;
   extension: 'mp4' | 'webm';
   supports1080p: boolean;
+  supports1440p: boolean;
   supports4K: boolean;
   supports60Fps: boolean;
   reasonIfLimited?: string;
 }
 
 export function getVideoDimensions(
-  aspectRatio: '9:16' | '4:5' | '1:1',
-  resolution: '720p' | '1080p' | '4k' = '720p'
+  aspectRatio: '9:16' | '16:9' | '4:5' | '1:1',
+  resolution: '720p' | '1080p' | '1440p' | '4k' = '720p'
 ): {
   width: number;
   height: number;
@@ -33,16 +35,32 @@ export function getVideoDimensions(
     switch (aspectRatio) {
       case '9:16':
         return { width: 2160, height: 3840 };
+      case '16:9':
+        return { width: 3840, height: 2160 };
       case '4:5':
         return { width: 2160, height: 2700 };
       case '1:1':
         return { width: 2160, height: 2160 };
     }
   }
+  if (resolution === '1440p') {
+    switch (aspectRatio) {
+      case '9:16':
+        return { width: 1440, height: 2560 };
+      case '16:9':
+        return { width: 2560, height: 1440 };
+      case '4:5':
+        return { width: 1440, height: 1800 };
+      case '1:1':
+        return { width: 1440, height: 1440 };
+    }
+  }
   if (resolution === '1080p') {
     switch (aspectRatio) {
       case '9:16':
         return { width: 1080, height: 1920 };
+      case '16:9':
+        return { width: 1920, height: 1080 };
       case '4:5':
         return { width: 1080, height: 1350 };
       case '1:1':
@@ -53,6 +71,8 @@ export function getVideoDimensions(
   switch (aspectRatio) {
     case '9:16':
       return { width: 540, height: 960 };
+    case '16:9':
+      return { width: 1280, height: 720 };
     case '4:5':
       return { width: 640, height: 800 };
     case '1:1':
@@ -101,6 +121,7 @@ export function detectVideoCapabilities(): VideoCapabilityReport {
     /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
   const supports1080p = canRecordVideo;
+  const supports1440p = canRecordVideo && !isMobileUa && cores >= 2;
   const supports4K = canRecordVideo && !isMobileUa && cores >= 4;
   const supports60Fps = canRecordVideo && !isMobileUa && cores >= 4;
 
@@ -109,12 +130,13 @@ export function detectVideoCapabilities(): VideoCapabilityReport {
     preferredMimeType: mimeType,
     extension,
     supports1080p,
+    supports1440p,
     supports4K,
     supports60Fps,
     reasonIfLimited: !canRecordVideo
       ? 'This browser does not expose MediaRecorder canvas streaming; video downloads will fall back or require Chromium/Firefox.'
       : !supports4K
-        ? '4K / 60 FPS export is disabled on this device profile to prevent encoder drops; 1080p @ 30 FPS is recommended.'
+        ? 'Hardware reports fewer cores/mobile constraints for 4K/60 FPS; using highest sustainable encoder resolution.'
         : undefined,
   };
 }
@@ -262,6 +284,11 @@ function drawWallpaperLayer(
   }
 }
 
+function easeOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - clamped, 3);
+}
+
 function drawSceneFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -273,13 +300,16 @@ function drawSceneFrame(
   showTyping: boolean,
   showKeyboard: boolean,
   voiceProgress: number,
-  typingPhase = 0
+  typingPhase = 0,
+  revealProgress = 1,
+  scrollEaseProgress = 1
 ) {
   const palette = getPlatformVideoPalette(project);
   const isAndroid =
     project.theme.deviceType === 'android' || project.theme.osVariant === 'android';
   const dark = project.theme.colorScheme === 'dark' || project.theme.colorScheme === 'dim';
   const bgCss = project.timeline.videoOptions?.backgroundCss ?? '';
+  const transitionEffect = project.timeline.videoOptions?.transitionEffect ?? 'fade';
 
   // Outer Studio Background
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -290,6 +320,12 @@ function drawSceneFrame(
   } else if (bgCss.includes('#ec4899')) {
     grad.addColorStop(0, '#4f46e5');
     grad.addColorStop(1, '#ec4899');
+  } else if (bgCss.includes('#10b981')) {
+    grad.addColorStop(0, '#064e3b');
+    grad.addColorStop(1, '#10b981');
+  } else if (bgCss.includes('#0284c7')) {
+    grad.addColorStop(0, '#0c4a6e');
+    grad.addColorStop(1, '#0284c7');
   } else {
     grad.addColorStop(0, '#4f46e5');
     grad.addColorStop(1, '#1d4ed8');
@@ -297,11 +333,11 @@ function drawSceneFrame(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Scaled Inner Device Screen preserving iPhone / Android Proportions
-  const scale = width / 540;
+  // Scaled Inner Device Screen preserving iPhone / Android Proportions across Portrait, Square & 16:9
+  const scale = Math.min(width / 540, height / 820);
   ctx.save();
   ctx.scale(scale, scale);
-  const logicalW = 540;
+  const logicalW = width / scale;
   const logicalH = height / scale;
 
   const cardW = Math.min(logicalW - 48, 390);
@@ -419,9 +455,19 @@ function drawSceneFrame(
   });
 
   const typingH = showTyping ? 34 : 0;
+  const blocksWithoutLastH =
+    renderedBlocks.length > 1
+      ? renderedBlocks
+          .slice(0, renderedBlocks.length - 1)
+          .reduce((acc, b) => acc + b.blockH + b.reactionH + 10, 0) + 12
+      : 0;
+  const prevScrollOffset = Math.max(0, blocksWithoutLastH - feedH);
   const totalH =
     renderedBlocks.reduce((acc, b) => acc + b.blockH + b.reactionH + 10, 0) + typingH + 12;
-  const scrollOffset = Math.max(0, totalH - feedH);
+  const targetScrollOffset = Math.max(0, totalH - feedH);
+  const scrollOffset =
+    prevScrollOffset +
+    (targetScrollOffset - prevScrollOffset) * easeOutCubic(scrollEaseProgress);
 
   let y = feedTop + 10 - scrollOffset;
   ctx.save();
@@ -429,7 +475,21 @@ function drawSceneFrame(
   ctx.rect(cardX, feedTop, cardW, feedH);
   ctx.clip();
 
-  for (const { m, lines, blockH, isMedia, hasSenderLabel, reactionH } of renderedBlocks) {
+  for (let bIdx = 0; bIdx < renderedBlocks.length; bIdx++) {
+    const { m, lines, blockH, isMedia, hasSenderLabel, reactionH } = renderedBlocks[bIdx];
+    const isNewest = bIdx === renderedBlocks.length - 1 && revealProgress < 1;
+    const easedReveal = easeOutCubic(revealProgress);
+    const bubbleAlpha =
+      isNewest && transitionEffect !== 'none' ? Math.max(0.08, easedReveal) : 1;
+    const bubbleOffsetY =
+      isNewest && transitionEffect === 'slide' ? (1 - easedReveal) * 18 : 0;
+
+    ctx.save();
+    if (bubbleOffsetY !== 0) {
+      ctx.translate(0, bubbleOffsetY);
+    }
+    ctx.globalAlpha = bubbleAlpha;
+
     if (m.type === 'date_separator' || m.type === 'system') {
       ctx.fillStyle = palette.otherBubble;
       drawRoundedRect(ctx, cardX + cardW / 2 - 52, y, 104, 22, 8);
@@ -438,6 +498,7 @@ function drawSceneFrame(
       ctx.font = '10.5px sans-serif';
       const label = (m.text || '').slice(0, 16);
       ctx.fillText(label, cardX + cardW / 2 - ctx.measureText(label).width / 2, y + 15);
+      ctx.restore();
       y += blockH + 10;
       continue;
     }
@@ -488,25 +549,46 @@ function drawSceneFrame(
       });
     }
 
-    // Timestamp + Read Receipt
+    // Timestamp + Animated Read Receipt Progression (sending -> sent -> delivered -> read)
+    const desiredReceipt = m.readReceipt?.status ?? 'none';
+    let receiptStage: typeof desiredReceipt = desiredReceipt;
+    if (isSelf && bIdx === renderedBlocks.length - 1 && revealProgress < 1) {
+      if (desiredReceipt === 'read') {
+        receiptStage =
+          revealProgress < 0.35
+            ? 'sent'
+            : revealProgress < 0.72
+              ? 'delivered'
+              : 'read';
+      } else if (desiredReceipt === 'delivered') {
+        receiptStage = revealProgress < 0.45 ? 'sent' : 'delivered';
+      }
+    }
     const receiptMark =
-      isSelf && m.readReceipt?.status === 'read'
+      isSelf && receiptStage === 'read'
         ? ' ✓✓'
-        : isSelf && m.readReceipt?.status === 'delivered'
+        : isSelf && receiptStage === 'delivered'
           ? ' ✓✓'
-          : '';
+          : isSelf && receiptStage === 'sent'
+            ? ' ✓'
+            : isSelf && receiptStage === 'sending'
+              ? ' ◔'
+              : isSelf && receiptStage === 'failed'
+                ? ' !'
+                : '';
     const stampText = `${m.timestampLabel}${receiptMark}`;
     ctx.font = '10px sans-serif';
     ctx.fillStyle =
-      isSelf && m.readReceipt?.status === 'read'
+      isSelf && receiptStage === 'read'
         ? '#38bdf8'
         : isSelf
           ? palette.selfText
           : palette.otherText;
-    ctx.globalAlpha = isSelf && m.readReceipt?.status === 'read' ? 0.95 : 0.68;
+    ctx.globalAlpha =
+      bubbleAlpha * (isSelf && receiptStage === 'read' ? 0.95 : 0.68);
     const stampW = ctx.measureText(stampText).width;
     ctx.fillText(stampText, bx + bubbleW - stampW - 10, y + blockH - 8);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = bubbleAlpha;
 
     // Reactions pill
     if (m.reactions?.length) {
@@ -520,6 +602,7 @@ function drawSceneFrame(
       ctx.fillText(rxSummary, bx + 19, y + blockH + 6);
     }
 
+    ctx.restore();
     y += blockH + reactionH + 10;
   }
 
@@ -602,8 +685,14 @@ function drawSceneFrame(
 
 export async function exportAnimatedChatVideo(
   project: Project,
-  onProgress?: (pct: number, stage?: string) => void
+  onProgress?: (pct: number, stage?: string) => void,
+  options?: { signal?: AbortSignal }
 ): Promise<VideoExportResult> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw new Error('Video rendering cancelled.');
+  }
+
   const conv =
     project.conversations.find((c) => c.id === project.activeConversationId) ??
     project.conversations[0];
@@ -612,6 +701,7 @@ export async function exportAnimatedChatVideo(
     aspectRatio: '9:16' as const,
     resolution: '1080p' as const,
     fps: 30 as const,
+    transitionEffect: 'fade' as const,
     backgroundCss: 'linear-gradient(135deg, #0f172a 0%, #312e81 55%, #1e1b4b 100%)',
     showKeyboard: false,
     simulateVoicePlayback: true,
@@ -622,10 +712,17 @@ export async function exportAnimatedChatVideo(
   const safeResolution =
     videoOpts.resolution === '4k' && caps.supports4K
       ? '4k'
-      : videoOpts.resolution === '1080p' && caps.supports1080p
-        ? '1080p'
-        : '720p';
-  const safeFps = videoOpts.fps === 60 && caps.supports60Fps ? 60 : 30;
+      : videoOpts.resolution === '1440p' && caps.supports1440p
+        ? '1440p'
+        : videoOpts.resolution === '1080p' && caps.supports1080p
+          ? '1080p'
+          : '720p';
+  const safeFps =
+    videoOpts.fps === 60 && caps.supports60Fps
+      ? 60
+      : videoOpts.fps === 24
+        ? 24
+        : 30;
 
   const { width, height } = getVideoDimensions(videoOpts.aspectRatio, safeResolution);
   const { mimeType, extension } = negotiateVideoMimeType();
@@ -672,13 +769,23 @@ export async function exportAnimatedChatVideo(
 
   recorder.start(100);
   const msgCount = Math.max(1, conv.messages.length);
-  const defaultStepMs = Math.min(
-    450,
-    Math.max(140, Math.round(project.timeline.defaultMessageDelayMs / 3))
-  );
+  const customStep =
+    videoOpts.customDurationMs && videoOpts.customDurationMs > 0
+      ? Math.max(120, Math.round(videoOpts.customDurationMs / msgCount))
+      : null;
+  const defaultStepMs =
+    customStep ??
+    Math.min(
+      450,
+      Math.max(140, Math.round(project.timeline.defaultMessageDelayMs / 3))
+    );
   let totalElapsedMs = 0;
 
   for (let i = 1; i <= msgCount; i++) {
+    if (signal?.aborted) {
+      recorder.stop();
+      throw new Error('Video rendering cancelled.');
+    }
     const msg = conv.messages[i - 1];
     const customDelay = msg ? videoOpts.perMessageDelays?.[msg.id] : undefined;
     const stepMs = customDelay ?? defaultStepMs;
@@ -690,6 +797,10 @@ export async function exportAnimatedChatVideo(
       const typingFrames = 3;
       const frameMs = Math.max(30, Math.round(typingTotalMs / typingFrames));
       for (let t = 0; t < typingFrames; t++) {
+        if (signal?.aborted) {
+          recorder.stop();
+          throw new Error('Video rendering cancelled.');
+        }
         drawSceneFrame(
           ctx,
           width,
@@ -710,12 +821,21 @@ export async function exportAnimatedChatVideo(
       }
     }
 
-    const revealFrames = msg?.type === 'voice_note' && videoOpts.simulateVoicePlayback ? 3 : 1;
-    const revealFrameMs = Math.max(40, Math.round(stepMs / revealFrames));
+    const hasAnimatedReveal =
+      (videoOpts.transitionEffect ?? 'fade') !== 'none' ||
+      (msg?.type === 'voice_note' && videoOpts.simulateVoicePlayback) ||
+      msg?.senderId === conv.selfParticipantId;
+    const revealFrames = hasAnimatedReveal ? 4 : 1;
+    const revealFrameMs = Math.max(25, Math.round(stepMs / revealFrames));
     for (let f = 0; f < revealFrames; f++) {
+      if (signal?.aborted) {
+        recorder.stop();
+        throw new Error('Video rendering cancelled.');
+      }
+      const revealProgress = (f + 1) / revealFrames;
       const voiceProg =
         msg?.type === 'voice_note' && videoOpts.simulateVoicePlayback
-          ? (f + 1) / revealFrames
+          ? revealProgress
           : videoOpts.simulateVoicePlayback
             ? 0.85
             : 0.4;
@@ -729,7 +849,10 @@ export async function exportAnimatedChatVideo(
         i,
         false,
         false,
-        voiceProg
+        voiceProg,
+        0,
+        revealProgress,
+        revealProgress
       );
       await new Promise((r) => setTimeout(r, revealFrameMs));
       totalElapsedMs += revealFrameMs;
@@ -739,11 +862,20 @@ export async function exportAnimatedChatVideo(
     onProgress?.(msgPct, `Rendering message ${i} of ${msgCount}...`);
   }
 
+  if (signal?.aborted) {
+    recorder.stop();
+    throw new Error('Video rendering cancelled.');
+  }
+
   onProgress?.(98, 'Encoding video stream...');
   recorder.stop();
   const blob = await stopped;
   const filename = `${project.platformId}-story.${extension}`;
   triggerBrowserDownload(blob, filename);
+  const previewUrl =
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(blob)
+      : undefined;
   onProgress?.(100, 'Video ready');
 
   return {
@@ -754,5 +886,6 @@ export async function exportAnimatedChatVideo(
     heightPx: height,
     fps: safeFps,
     durationMs: totalElapsedMs,
+    previewUrl,
   };
 }

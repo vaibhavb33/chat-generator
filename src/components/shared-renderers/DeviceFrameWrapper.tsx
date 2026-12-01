@@ -57,8 +57,8 @@ export function DeviceFrameWrapper({
         data-device-viewport={effectiveDevice}
         style={{
           fontFamily: isAndroid
-            ? '"Roboto", "Google Sans Text", system-ui, sans-serif'
-            : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif',
+            ? '"Roboto", "Google Sans Text", "Noto Sans Arabic", "Noto Sans JP", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif'
+            : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Noto Sans Arabic", "Noto Sans JP", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif',
         }}
         className={cn(
           'relative flex w-full flex-col overflow-hidden border border-slate-200/80 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.18)] dark:border-slate-800',
@@ -87,8 +87,8 @@ export function DeviceFrameWrapper({
       data-device-viewport={effectiveDevice}
       style={{
         fontFamily: isAndroid
-          ? '"Roboto", "Google Sans Text", system-ui, sans-serif'
-          : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif',
+          ? '"Roboto", "Google Sans Text", "Noto Sans Arabic", "Noto Sans JP", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif'
+          : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Noto Sans Arabic", "Noto Sans JP", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif',
       }}
       className={cn(
         'w-full transition-all duration-200 sm:bg-slate-950 sm:p-[9px] sm:shadow-[0_25px_55px_-12px_rgba(15,23,42,0.34)] sm:ring-1 sm:ring-slate-800',

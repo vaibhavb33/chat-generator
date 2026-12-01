@@ -497,14 +497,38 @@ export interface AnimationTimeline {
   loopPlayback: boolean;
   steps: TimelineStep[];
   videoOptions?: {
-    aspectRatio: '9:16' | '4:5' | '1:1';
-    resolution?: '720p' | '1080p' | '4k';
-    fps?: 30 | 60;
+    aspectRatio: '9:16' | '16:9' | '1:1' | '4:5';
+    resolution?: '720p' | '1080p' | '1440p' | '4k';
+    fps?: 24 | 30 | 60;
+    transitionEffect?: 'none' | 'fade' | 'slide';
+    customDurationMs?: number;
     backgroundCss: string;
     showKeyboard: boolean;
     simulateVoicePlayback: boolean;
     perMessageDelays: Record<string, number>;
   };
+}
+
+export interface CharacterProfile {
+  id: string;
+  characterName: string;
+  displayName: string;
+  username?: string;
+  avatarDataUrl?: string;
+  description?: string;
+  preferredRole: 'contact' | 'self' | 'group_member';
+  colorHex: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CarouselExportSlide {
+  id: string;
+  title: string;
+  subtitle?: string;
+  messageStartIndex: number;
+  messageEndIndex: number;
+  backgroundCss?: string;
 }
 
 export type TemplateCategory =
@@ -553,6 +577,7 @@ export interface Project {
   theme: PlatformTheme;
   exportSettings: ExportSettings;
   timeline: AnimationTimeline;
+  carouselSlides?: CarouselExportSlide[];
   createdAt: string;
   updatedAt: string;
 }

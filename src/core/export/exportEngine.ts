@@ -1,6 +1,7 @@
 import { toCanvas, toJpeg, toPng } from 'html-to-image';
+import { createZipBlob, dataUrlToUint8Array, type ZipEntryInput } from '@/core/export/zipBuilder';
 import { escapeHtml, sanitizeImportedProject } from '@/core/security/validation';
-import type { ExportSettings, Project } from '@/core/types';
+import type { CarouselExportSlide, ExportSettings, Project } from '@/core/types';
 
 export interface ExportOutput {
   filename: string;
@@ -9,6 +10,7 @@ export interface ExportOutput {
   textContent?: string;
   widthPx: number;
   heightPx: number;
+  failedItems?: string[];
 }
 
 function sanitizeFileBase(title: string): string {
@@ -332,3 +334,239 @@ export function exportSemanticHtmlSnippet(project: Project): ExportOutput {
 export function parseImportedProjectJson(rawText: string): Project {
   return sanitizeImportedProject(rawText);
 }
+
+async function renderUniformPngEntry(
+  element: HTMLElement,
+  settings: ExportSettings,
+  colorScheme: 'light' | 'dark' | 'dim',
+  uniformTargetDims: { width: number; height: number } | null,
+  scaleOverride?: 1 | 2 | 3
+): Promise<{ data: Uint8Array; widthPx: number; heightPx: number }> {
+  const scale = scaleOverride ?? settings.scaleFactor;
+  const isTransparent = settings.backgroundMode === 'transparent';
+  const darkSurface = colorScheme === 'dark' || colorScheme === 'dim';
+  const solidBg =
+    settings.backgroundMode === 'solid'
+      ? darkSurface
+        ? '#090d16'
+        : '#f8fafc'
+      : darkSurface
+        ? '#000000'
+        : '#ffffff';
+
+  const logicalSize = resolveLogicalDimensions(element);
+  const captureWidth = Math.max(1, Math.round(logicalSize.width));
+  const captureHeight =
+    settings.captureScope === 'full_conversation'
+      ? Math.max(Math.round(logicalSize.height), element.scrollHeight)
+      : Math.max(1, Math.round(logicalSize.height));
+
+  const commonOptions = {
+    pixelRatio: scale,
+    cacheBust: true,
+    width: captureWidth,
+    height: captureHeight,
+    backgroundColor: isTransparent ? undefined : solidBg,
+    style: { transform: 'none', margin: '0' },
+    filter: (node: HTMLElement) => !node?.dataset?.exportIgnore,
+  };
+
+  if (uniformTargetDims) {
+    const rawCanvas = await toCanvas(element, commonOptions);
+    const sized = resizeCanvasWithBackdrop(
+      rawCanvas,
+      uniformTargetDims.width,
+      uniformTargetDims.height,
+      isTransparent,
+      solidBg
+    );
+    const dataUrl = sized.toDataURL('image/png', 1);
+    return {
+      data: dataUrlToUint8Array(dataUrl),
+      widthPx: uniformTargetDims.width,
+      heightPx: uniformTargetDims.height,
+    };
+  }
+
+  const dataUrl = await toPng(element, commonOptions);
+  return {
+    data: dataUrlToUint8Array(dataUrl),
+    widthPx: captureWidth * scale,
+    heightPx: captureHeight * scale,
+  };
+}
+
+export async function exportCarouselZip(
+  element: HTMLElement,
+  settings: ExportSettings,
+  project: Project,
+  slides: CarouselExportSlide[],
+  onProgress?: (completed: number, total: number, failed: string[]) => void,
+  options?: {
+    prepareSlide?: (slide: CarouselExportSlide, index: number) => Promise<void> | void;
+  }
+): Promise<ExportOutput & { failedItems: string[] }> {
+  const effectiveSlides: CarouselExportSlide[] =
+    slides.length > 0
+      ? slides
+      : [
+          {
+            id: 'slide_1',
+            title: `${project.title}-slide-1`,
+            messageStartIndex: 0,
+            messageEndIndex: 999,
+          },
+        ];
+
+  const entries: ZipEntryInput[] = [];
+  const failedItems: string[] = [];
+  const total = effectiveSlides.length;
+
+  await waitForAssetsReady(element);
+  const baseLogicalSize = resolveLogicalDimensions(element);
+  const explicitAspectDims = resolveAspectDimensions(
+    settings.aspectRatioPreset,
+    baseLogicalSize,
+    settings.scaleFactor
+  );
+  const canonicalDims =
+    settings.useCustomDimensions && settings.customWidthPx && settings.customHeightPx
+      ? { width: settings.customWidthPx, height: settings.customHeightPx }
+      : explicitAspectDims ?? {
+          width: Math.max(1, Math.round(baseLogicalSize.width)) * settings.scaleFactor,
+          height: Math.max(1, Math.round(baseLogicalSize.height)) * settings.scaleFactor,
+        };
+
+  for (let i = 0; i < total; i++) {
+    const slide = effectiveSlides[i];
+    try {
+      if (options?.prepareSlide) {
+        await options.prepareSlide(slide, i);
+      }
+      await waitForAssetsReady(element);
+      const rendered = await renderUniformPngEntry(
+        element,
+        settings,
+        project.theme.colorScheme,
+        canonicalDims
+      );
+      entries.push({
+        name: `slide-${String(i + 1).padStart(2, '0')}-${sanitizeFileBase(slide.title)}.png`,
+        data: rendered.data,
+      });
+    } catch {
+      failedItems.push(slide.title || `Slide ${i + 1}`);
+    }
+    onProgress?.(i + 1, total, [...failedItems]);
+  }
+
+  if (entries.length === 0) {
+    throw new Error(`All carousel slides failed to render (${failedItems.join(', ')}).`);
+  }
+
+  const zipBlob = createZipBlob(entries);
+  const filename = `${sanitizeFileBase(project.title)}-carousel-${entries.length}-slides.zip`;
+  triggerBrowserDownload(zipBlob, filename);
+
+  return {
+    filename,
+    mimeType: 'application/zip',
+    widthPx: canonicalDims.width,
+    heightPx: canonicalDims.height,
+    failedItems,
+  };
+}
+
+export async function exportBatchProjectsZip(
+  element: HTMLElement,
+  settings: ExportSettings,
+  items: Array<{
+    id: string;
+    title: string;
+    colorScheme: 'light' | 'dark' | 'dim';
+    scaleFactor?: 1 | 2 | 3;
+    projectSnapshot?: Project;
+  }>,
+  onProgress?: (completed: number, total: number, failed: string[]) => void,
+  options?: {
+    prepareItem?: (
+      item: {
+        id: string;
+        title: string;
+        colorScheme: 'light' | 'dark' | 'dim';
+        scaleFactor?: 1 | 2 | 3;
+        projectSnapshot?: Project;
+      },
+      index: number
+    ) => Promise<void> | void;
+  }
+): Promise<{ output: ExportOutput; failedItems: string[] }> {
+  const entries: ZipEntryInput[] = [];
+  const failedItems: string[] = [];
+  const total = Math.max(1, items.length);
+
+  await waitForAssetsReady(element);
+  const baseLogicalSize = resolveLogicalDimensions(element);
+  const explicitAspectDims = resolveAspectDimensions(
+    settings.aspectRatioPreset,
+    baseLogicalSize,
+    settings.scaleFactor
+  );
+  const uniformDims =
+    settings.useCustomDimensions && settings.customWidthPx && settings.customHeightPx
+      ? { width: settings.customWidthPx, height: settings.customHeightPx }
+      : explicitAspectDims;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    try {
+      if (options?.prepareItem) {
+        await options.prepareItem(item, i);
+      }
+      await waitForAssetsReady(element);
+      const itemDims =
+        uniformDims ?? {
+          width:
+            Math.max(1, Math.round(baseLogicalSize.width)) *
+            (item.scaleFactor ?? settings.scaleFactor),
+          height:
+            Math.max(1, Math.round(baseLogicalSize.height)) *
+            (item.scaleFactor ?? settings.scaleFactor),
+        };
+      const rendered = await renderUniformPngEntry(
+        element,
+        settings,
+        item.colorScheme,
+        itemDims,
+        item.scaleFactor
+      );
+      entries.push({
+        name: `${String(i + 1).padStart(2, '0')}-${sanitizeFileBase(item.title)}-${item.colorScheme}.png`,
+        data: rendered.data,
+      });
+    } catch {
+      failedItems.push(`${item.title} (${item.colorScheme})`);
+    }
+    onProgress?.(i + 1, total, [...failedItems]);
+  }
+
+  if (entries.length === 0) {
+    throw new Error(`All batch items failed to render (${failedItems.join(', ')}).`);
+  }
+
+  const zipBlob = createZipBlob(entries);
+  const filename = `chatforge-batch-export-${entries.length}-files.zip`;
+  triggerBrowserDownload(zipBlob, filename);
+
+  return {
+    output: {
+      filename,
+      mimeType: 'application/zip',
+      widthPx: entries.length,
+      heightPx: total,
+      failedItems,
+    },
+    failedItems,
+  };
+}
+

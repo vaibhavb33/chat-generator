@@ -198,25 +198,31 @@ export function StatusBar({
           ))}
         </div>
 
-        <svg
-          width="14"
-          height="11"
-          viewBox="0 0 16 12"
-          fill="none"
-          className={cn(statusBar.wifiBars === 0 && 'opacity-25')}
-          aria-hidden="true"
-        >
-          <path
-            d="M8 9.8a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z"
-            fill="currentColor"
-          />
-          <path
-            d="M4.6 7.8a4.9 4.9 0 016.8 0M2 5.2a8.5 8.5 0 0112 0"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
+        {statusBar.wifiBars === 0 && statusBar.carrierLabel ? (
+          <span className="text-[11px] font-semibold tracking-tight">
+            {statusBar.carrierLabel}
+          </span>
+        ) : (
+          <svg
+            width="14"
+            height="11"
+            viewBox="0 0 16 12"
+            fill="none"
+            className={cn(statusBar.wifiBars === 0 && 'opacity-25')}
+            aria-hidden="true"
+          >
+            <path
+              d="M8 9.8a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z"
+              fill="currentColor"
+            />
+            <path
+              d="M4.6 7.8a4.9 4.9 0 016.8 0M2 5.2a8.5 8.5 0 0112 0"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
 
         <div className="flex items-center gap-[1.5px]">
           <div

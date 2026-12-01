@@ -174,18 +174,13 @@ test.describe('Phase 10 Master Acceptance QA: Header, Full-Screen Previews, Stic
       expect((await webpDl).suggestedFilename()).toMatch(/\.(webp|png)$/);
     }
 
-    // Pro feature (Video Export) is genuinely gated & shows INR pricing without faking payment
+    // Free Studio: Video, Carousel & Batch exports are all unlocked without any paywall modal
+    await page.getByTestId('download-tab-carousel').click();
+    await expect(page.getByTestId('carousel-export-panel')).toBeVisible();
     await page.getByTestId('download-tab-video').click();
-    await page.getByTestId('confirm-export-btn').click();
-    const proModal = page.getByTestId('premium-upgrade-modal');
-    await expect(proModal).toBeVisible();
-    await expect(proModal).toContainText('₹149');
-    await expect(proModal).toContainText('₹299');
-    await expect(proModal).toContainText('₹1,999');
-
-    await proModal.getByTestId('upgrade-checkout-btn').click();
-    await expect(proModal.getByTestId('billing-provider-notice')).toBeVisible();
-    await proModal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.getByTestId('confirm-export-btn')).toContainText('Export Video');
+    await expect(page.getByTestId('premium-upgrade-modal')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
   });
 
   for (const plat of TEST_PLATFORMS) {

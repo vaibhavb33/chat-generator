@@ -85,18 +85,19 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettingsConfig = {
 export const PRICING_PLANS: PricingPlanConfig[] = [
   {
     id: 'free',
-    name: 'Free Creator',
-    intervalLabel: 'Forever',
-    description: 'Build realistic iPhone & Android app screenshots with zero watermarks.',
+    name: 'Free Open Studio',
+    intervalLabel: 'Forever Free',
+    description: 'Every generator, video animation, carousel ZIP, batch export, character library, and AI tool unlocked at $0.',
     prices: { INR: 0, USD: 0, EUR: 0 },
     highlights: [
       'All 10 iPhone & Android generators',
       'Dark & Light native appearances',
-      'Watermark-free PNG & JPG exports',
-      'Local Save Chat & browser restore',
-      'Full interactive preview editing',
+      'Watermark-free PNG, JPG, WebP & 3x HD exports',
+      'Free animated MP4/WebM video (up to 4K/60 FPS)',
+      'Carousel & Batch PNG ZIP downloads',
+      'Reusable Character Library & Cloud Sync',
     ],
-    entitlements: [],
+    entitlements: ALL_PREMIUM_FEATURES,
   },
   {
     id: 'weekly',

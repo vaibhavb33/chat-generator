@@ -8,7 +8,6 @@ import {
   Ban,
   Camera,
   Copy,
-  Crown,
   ImagePlus,
   Pin,
   Plus,
@@ -876,7 +875,7 @@ export function WhatsAppGroupEditor({
                           : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
                       )}
                     >
-                      <Crown className="h-3 w-3" />
+                      <Sparkles className="h-3 w-3" />
                       Creator
                     </button>
 

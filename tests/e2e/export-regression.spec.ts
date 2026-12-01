@@ -93,7 +93,7 @@ test.describe('Screenshot & Video Export Regression (iPhone & Android, Dark & Li
     }
   });
 
-  test('gates Video Export for Free users and shows resolution/FPS controls', async ({ page }) => {
+  test('provides unlocked Video Export, resolution, FPS, and transition controls for Free users', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/telegram-chat-generator', { waitUntil: 'networkidle' });
 
@@ -103,9 +103,15 @@ test.describe('Screenshot & Video Export Regression (iPhone & Android, Dark & Li
 
     await expect(modal.getByLabel('Video resolution')).toBeVisible();
     await expect(modal.getByLabel('Video frame rate')).toBeVisible();
-    await expect(modal.getByTestId('confirm-export-btn')).toContainText('Unlock Video Export');
+    await expect(modal.getByLabel('Video transition')).toBeVisible();
+    await expect(modal.getByTestId('confirm-export-btn')).toContainText('Export Video');
+    await expect(modal.getByTestId('confirm-export-btn')).not.toContainText('Unlock');
 
-    await modal.getByTestId('confirm-export-btn').click();
-    await expect(page.getByTestId('premium-upgrade-modal')).toBeVisible();
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      modal.getByTestId('confirm-export-btn').click(),
+    ]);
+    expect(dl.suggestedFilename()).toMatch(/\.(mp4|webm|html)$/);
+    await expect(page.getByTestId('premium-upgrade-modal')).toHaveCount(0);
   });
 });

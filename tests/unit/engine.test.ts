@@ -207,6 +207,9 @@ describe('Studio Store Mutations, Undo/Redo & Persistence', () => {
       'de',
       'ar',
       'id',
+      'ja',
+      'tr',
+      'zh-CN',
     ]);
     expect(LOCALES.ar.direction).toBe('rtl');
 
@@ -241,11 +244,11 @@ describe('Studio Store Mutations, Undo/Redo & Persistence', () => {
     expect(useStudioStore.getState().project.title).toBe('Renamed QA Project');
   });
 
-  it('enforces genuine Free vs Pro feature gating, INR configurable pricing, and honest video capability checks', () => {
+  it('unlocks all 14 Studio capabilities for Free users and provides accurate video capability checks', () => {
     const allFeatures = Object.keys(PREMIUM_FEATURE_CATALOG) as PremiumFeatureKey[];
     expect(allFeatures).toHaveLength(14);
     for (const f of allFeatures) {
-      expect(isPlanEntitledToFeature('free', f)).toBe(false);
+      expect(isPlanEntitledToFeature('free', f)).toBe(true);
       expect(isPlanEntitledToFeature('weekly', f)).toBe(true);
       expect(isPlanEntitledToFeature('monthly', f)).toBe(true);
       expect(isPlanEntitledToFeature('lifetime', f)).toBe(true);
@@ -256,6 +259,8 @@ describe('Studio Store Mutations, Undo/Redo & Persistence', () => {
     expect(formatPlanPrice(monthly, 'USD')).toBe('$5.99');
 
     expect(getVideoDimensions('9:16', '1080p')).toEqual({ width: 1080, height: 1920 });
+    expect(getVideoDimensions('9:16', '1440p')).toEqual({ width: 1440, height: 2560 });
+    expect(getVideoDimensions('16:9', '1080p')).toEqual({ width: 1920, height: 1080 });
     expect(getVideoDimensions('9:16', '4k')).toEqual({ width: 2160, height: 3840 });
     const caps = detectVideoCapabilities();
     expect(caps.canRecordVideo).toBe(false); // jsdom has no MediaRecorder

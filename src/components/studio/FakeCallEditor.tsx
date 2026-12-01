@@ -258,6 +258,7 @@ export function FakeCallEditor({
     }
 
     updateTheme({
+      deviceType: preset.call.deviceMode === 'android' ? 'android' : 'iphone',
       osVariant: preset.call.deviceMode,
     });
 
@@ -611,11 +612,11 @@ export function FakeCallEditor({
                   type="button"
                   data-testid="device-mode-ios"
                   onClick={() => {
-                    updateTheme({ osVariant: 'ios' });
+                    updateTheme({ deviceType: 'iphone', osVariant: 'ios' });
                     updateCallMeta({ deviceMode: 'ios', callPlatform: 'ios-phone' });
                   }}
                   className={`flex items-center justify-center gap-2 rounded-xl border p-3 text-xs font-medium transition-all cursor-pointer ${
-                    project.theme.osVariant === 'ios'
+                    (project.theme.deviceType ?? (project.theme.osVariant === 'android' ? 'android' : 'iphone')) === 'iphone'
                       ? 'border-violet-500 bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-700'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
                   }`}
@@ -628,11 +629,11 @@ export function FakeCallEditor({
                   type="button"
                   data-testid="device-mode-android"
                   onClick={() => {
-                    updateTheme({ osVariant: 'android' });
+                    updateTheme({ deviceType: 'android', osVariant: 'android' });
                     updateCallMeta({ deviceMode: 'android', callPlatform: 'android-phone' });
                   }}
                   className={`flex items-center justify-center gap-2 rounded-xl border p-3 text-xs font-medium transition-all cursor-pointer ${
-                    project.theme.osVariant === 'android'
+                    (project.theme.deviceType ?? (project.theme.osVariant === 'android' ? 'android' : 'iphone')) === 'android'
                       ? 'border-violet-500 bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-700'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
                   }`}

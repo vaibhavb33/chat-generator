@@ -115,9 +115,8 @@ test.describe('Prompt 07: Security Headers, Upload Validation, Accessibility & P
     await page.getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.getByRole('button', { name: /Video/i }).click();
-    await page.getByTestId('export-video-btn').click();
-    await expect(page.getByTestId('premium-upgrade-modal')).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.getByTestId('export-video-btn')).toBeVisible();
+    await expect(page.getByTestId('header-upgrade-pro-btn')).toHaveCount(0);
 
     console.log(
       `[PERF:${testInfo.project.name}] wallLoad=${loadWallMs}ms ttfb=${metrics.ttfbMs}ms dcl=${metrics.domInteractiveMs}ms cls=${metrics.cls} pngExport=${pngExportMs}ms ${secondFormatBtn.toLowerCase()}Export=${webpExportMs}ms`

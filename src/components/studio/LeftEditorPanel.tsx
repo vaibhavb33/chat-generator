@@ -7,18 +7,19 @@ import {
   ArrowUp,
   Camera,
   Copy,
-  Crown,
   ImagePlus,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
+  UserCheck,
   UserPlus,
   Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/primitives';
-import { useBillingStore } from '@/core/billing/entitlements';
+import { AiMagicWriteModal } from '@/components/studio/AiMagicWriteModal';
 import { GENERATOR_MAP } from '@/core/registry/generators';
 import { validateImageFileUpload } from '@/core/security/validation';
 import { getActiveConversation, useStudioStore } from '@/core/store/useStudioStore';
@@ -66,11 +67,24 @@ export function LeftEditorPanel({
   const setTimelineDelayMs = useStudioStore((s) => s.setTimelineDelayMs);
   const applyTemplate = useStudioStore((s) => s.applyTemplate);
   const setActiveTab = useStudioStore((s) => s.setActiveTab);
-  const openUpgradeModal = useBillingStore((s) => s.openUpgradeModal);
-  const hasFeatureAccess = useBillingStore((s) => s.hasFeatureAccess);
+  const characters = useStudioStore((s) => s.characters);
+  const saveCharacter = useStudioStore((s) => s.saveCharacter);
+  const duplicateCharacter = useStudioStore((s) => s.duplicateCharacter);
+  const deleteCharacter = useStudioStore((s) => s.deleteCharacter);
+  const importCharacters = useStudioStore((s) => s.importCharacters);
+  const applyCharacterToConversation = useStudioStore((s) => s.applyCharacterToConversation);
 
   const conv = getActiveConversation(project);
   const manifest = GENERATOR_MAP[project.platformId];
+
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [editingCharId, setEditingCharId] = useState<string | null>(null);
+  const [newCharName, setNewCharName] = useState('');
+  const [newCharHandle, setNewCharHandle] = useState('');
+  const [newCharDesc, setNewCharDesc] = useState('');
+  const [newCharColor, setNewCharColor] = useState('#4F46E5');
+  const [newCharAvatarDataUrl, setNewCharAvatarDataUrl] = useState<string | undefined>(undefined);
+  const [newCharRole, setNewCharRole] = useState<'contact' | 'self' | 'group_member'>('contact');
 
   const [composerText, setComposerText] = useState('');
   const [composerSenderId, setComposerSenderId] = useState(conv.selfParticipantId);
@@ -87,6 +101,12 @@ export function LeftEditorPanel({
   const [composerCallMedia, setComposerCallMedia] = useState<'voice' | 'video'>('voice');
   const [newMemberName, setNewMemberName] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [mediaVoiceSecs, setMediaVoiceSecs] = useState(14);
+  const [mediaDocName, setMediaDocName] = useState('Q4-Launch-Brief.pdf');
+  const [mediaLocationName, setMediaLocationName] = useState('Blue Bottle Coffee • 66 Mint St');
+  const [mediaContactName, setMediaContactName] = useState('Alex Rivera');
+  const [mediaLinkUrl, setMediaLinkUrl] = useState('https://chatforge.studio/demo');
+  const [mediaLinkTitle, setMediaLinkTitle] = useState('ChatForge Studio Demo');
 
   const effectiveSenderId = project.cast.some((p) => p.id === composerSenderId)
     ? composerSenderId
@@ -258,6 +278,7 @@ export function LeftEditorPanel({
     ui.activeTab === 'participants' ||
     ui.activeTab === 'media' ||
     ui.activeTab === 'templates' ||
+    ui.activeTab === 'characters' ||
     ui.activeTab === 'animation'
       ? ui.activeTab
       : 'messages';
@@ -302,6 +323,9 @@ export function LeftEditorPanel({
             </TabsTrigger>
             <TabsTrigger value="templates" data-testid="tab-templates" className="text-[11px] px-2 py-1">
               Templates
+            </TabsTrigger>
+            <TabsTrigger value="characters" data-testid="tab-characters" className="text-[11px] px-2 py-1">
+              Characters ({characters.length})
             </TabsTrigger>
             <TabsTrigger value="animation" data-testid="tab-animation" className="text-[11px] px-2 py-1">
               Animation
@@ -639,21 +663,12 @@ export function LeftEditorPanel({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      data-testid="ai-conversation-pro-btn"
-                      onClick={() => {
-                        if (!hasFeatureAccess('ai_conversation_generator')) {
-                          openUpgradeModal('ai_conversation_generator');
-                        } else {
-                          onOpenScriptImport();
-                        }
-                      }}
-                      className="h-7 px-2 text-[11px] text-amber-700 dark:text-amber-300"
+                      data-testid="ai-magic-write-btn"
+                      onClick={() => setAiModalOpen(true)}
+                      className="h-7 px-2 text-[11px] text-indigo-700 dark:text-indigo-300"
                     >
                       <Wand2 className="h-3 w-3" />
-                      AI Writer
-                      {!hasFeatureAccess('ai_conversation_generator') && (
-                        <Crown className="h-2.5 w-2.5 text-amber-500" />
-                      )}
+                      AI Magic Write
                     </Button>
                     <Button
                       type="button"
@@ -942,69 +957,127 @@ export function LeftEditorPanel({
                       />
 
                       {m.senderId !== 'system' && (
-                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-0.5">
-                            {['❤️', '😂', '😮', '👍', '🔥'].map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => toggleMessageReaction(m.id, emoji)}
-                                className={cn(
-                                  'rounded px-1 py-0.5 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer',
-                                  m.reactions.some((r) => r.emoji === emoji) &&
-                                    'bg-indigo-100 dark:bg-indigo-900/60'
-                                )}
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateMessage(m.id, {
-                                  forwardedLabel:
-                                    m.forwardedLabel === 'forwarded' ? 'none' : 'forwarded',
-                                })
-                              }
-                              aria-label="Toggle forwarded badge"
-                              className={cn(
-                                'ml-1 rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer',
-                                m.forwardedLabel && m.forwardedLabel !== 'none'
-                                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                                  : 'border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700'
-                              )}
-                            >
-                              Fwd
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1">
+                        <div className="mt-1.5 space-y-1.5">
+                          <div className="grid grid-cols-3 gap-1">
                             <select
-                              aria-label="Receipt status for message"
-                              value={m.readReceipt.status}
+                              aria-label="Edit sender for message"
+                              value={m.senderId}
+                              onChange={(e) =>
+                                updateMessage(m.id, { senderId: e.target.value })
+                              }
+                              className="h-6 rounded border border-slate-200 bg-slate-50 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-950"
+                            >
+                              {project.cast.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.displayName} {p.id === conv.selfParticipantId ? '(You)' : ''}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              aria-label="Edit type for message"
+                              value={m.type}
+                              onChange={(e) =>
+                                updateMessage(m.id, { type: e.target.value as MessageType })
+                              }
+                              className="h-6 rounded border border-slate-200 bg-slate-50 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-950"
+                            >
+                              {(manifest?.capabilities.supportedMessageTypes ?? ['text']).map((t) => (
+                                <option key={t} value={t}>
+                                  {t.replace('_', ' ')}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              aria-label="Edit reply quote for message"
+                              value={m.replyToMessageId ?? ''}
                               onChange={(e) =>
                                 updateMessage(m.id, {
-                                  readReceipt: {
-                                    ...m.readReceipt,
-                                    status: e.target.value as ReadReceiptStatus,
-                                  },
+                                  replyToMessageId: e.target.value || undefined,
                                 })
                               }
                               className="h-6 rounded border border-slate-200 bg-slate-50 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-950"
                             >
-                              <option value="read">Read</option>
-                              <option value="delivered">Delivered</option>
-                              <option value="sent">Sent</option>
-                              <option value="none">None</option>
+                              <option value="">No reply</option>
+                              {conv.messages
+                                .filter((other) => other.id !== m.id && other.senderId !== 'system' && other.text)
+                                .map((other) => (
+                                  <option key={other.id} value={other.id}>
+                                    ↩ {(other.text ?? '').slice(0, 18)}
+                                  </option>
+                                ))}
                             </select>
-                            <input
-                              type="text"
-                              aria-label="Edit message timestamp"
-                              value={m.timestampLabel}
-                              onChange={(e) =>
-                                updateMessage(m.id, { timestampLabel: e.target.value })
-                              }
-                              className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right text-[11px] dark:border-slate-700 dark:bg-slate-950"
-                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-0.5">
+                              {['❤️', '😂', '😮', '👍', '🔥'].map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => toggleMessageReaction(m.id, emoji)}
+                                  className={cn(
+                                    'rounded px-1 py-0.5 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer',
+                                    m.reactions.some((r) => r.emoji === emoji) &&
+                                      'bg-indigo-100 dark:bg-indigo-900/60'
+                                  )}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateMessage(m.id, {
+                                    forwardedLabel:
+                                      m.forwardedLabel === 'forwarded'
+                                        ? 'frequently_forwarded'
+                                        : m.forwardedLabel === 'frequently_forwarded'
+                                          ? 'none'
+                                          : 'forwarded',
+                                  })
+                                }
+                                aria-label="Toggle forwarded badge"
+                                className={cn(
+                                  'ml-1 rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer',
+                                  m.forwardedLabel && m.forwardedLabel !== 'none'
+                                    ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                    : 'border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700'
+                                )}
+                              >
+                                {m.forwardedLabel === 'frequently_forwarded' ? 'Fwd 2x' : 'Fwd'}
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <select
+                                aria-label="Receipt status for message"
+                                value={m.readReceipt.status}
+                                onChange={(e) =>
+                                  updateMessage(m.id, {
+                                    readReceipt: {
+                                      ...m.readReceipt,
+                                      status: e.target.value as ReadReceiptStatus,
+                                    },
+                                  })
+                                }
+                                className="h-6 rounded border border-slate-200 bg-slate-50 px-1 text-[10px] dark:border-slate-700 dark:bg-slate-950"
+                              >
+                                <option value="read">Read</option>
+                                <option value="delivered">Delivered</option>
+                                <option value="sent">Sent</option>
+                                <option value="none">None</option>
+                              </select>
+                              <input
+                                type="text"
+                                aria-label="Edit message timestamp"
+                                value={m.timestampLabel}
+                                onChange={(e) =>
+                                  updateMessage(m.id, { timestampLabel: e.target.value })
+                                }
+                                className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right text-[11px] dark:border-slate-700 dark:bg-slate-950"
+                              />
+                            </div>
                           </div>
                         </div>
                       )}
@@ -1074,6 +1147,26 @@ export function LeftEditorPanel({
                           className="sr-only"
                         />
                       </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() =>
+                          void saveCharacter({
+                            id: `char_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                            characterName: p.displayName,
+                            displayName: p.displayName,
+                            username: p.handle || `@${p.displayName.toLowerCase().replace(/\s+/g, '')}`,
+                            avatarDataUrl: p.avatarDataUrl,
+                            description: p.bioStatus || '',
+                            preferredRole: isSelf ? 'self' : 'contact',
+                            colorHex: p.avatarFallbackColor || '#4F46E5',
+                          })
+                        }
+                      >
+                        Save Persona
+                      </Button>
                       {!isSelf && (
                         <Button
                           type="button"
@@ -1129,7 +1222,7 @@ export function LeftEditorPanel({
             })}
           </div>
         </TabsContent>
-        {/* TAB 3: MEDIA */}
+        {/* TAB 3: MEDIA & RICH ATTACHMENTS */}
         <TabsContent value="media" className="flex-1 space-y-3 overflow-y-auto p-3.5" data-testid="media-panel">
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center dark:border-slate-700 dark:bg-slate-900/50">
             <ImagePlus className="mx-auto mb-2 h-6 w-6 text-indigo-500" />
@@ -1150,6 +1243,183 @@ export function LeftEditorPanel({
               />
             </label>
           </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
+            <p className="font-semibold text-slate-900 dark:text-white">Quick Rich Attachments</p>
+
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="number"
+                min={1}
+                max={300}
+                aria-label="Voice note duration seconds"
+                value={mediaVoiceSecs}
+                onChange={(e) => setMediaVoiceSecs(Math.max(1, Number(e.target.value) || 14))}
+                className="h-8 w-20 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="insert-voice-note-btn"
+                className="flex-1 text-xs"
+                onClick={() =>
+                  addMessage({
+                    senderId: effectiveSenderId,
+                    type: 'voice_note',
+                    text: 'Voice message',
+                    voiceDurationSeconds: mediaVoiceSecs,
+                    timestampLabel: composerTime.trim() || '9:42 AM',
+                    readStatus: composerReceipt,
+                  })
+                }
+              >
+                + Voice Note ({mediaVoiceSecs}s)
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="Document filename"
+                value={mediaDocName}
+                onChange={(e) => setMediaDocName(e.target.value)}
+                className="h-8 flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="insert-document-btn"
+                onClick={() =>
+                  addMessage({
+                    senderId: effectiveSenderId,
+                    type: 'document',
+                    text: mediaDocName || 'Document.pdf',
+                    docFileName: mediaDocName || 'Document.pdf',
+                    timestampLabel: composerTime.trim() || '9:42 AM',
+                    readStatus: composerReceipt,
+                  })
+                }
+              >
+                + Doc
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="Location place name"
+                value={mediaLocationName}
+                onChange={(e) => setMediaLocationName(e.target.value)}
+                className="h-8 flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="insert-location-btn"
+                onClick={() =>
+                  addMessage({
+                    senderId: effectiveSenderId,
+                    type: 'location',
+                    text: mediaLocationName,
+                    locationPlace: mediaLocationName,
+                    timestampLabel: composerTime.trim() || '9:42 AM',
+                    readStatus: composerReceipt,
+                  })
+                }
+              >
+                + Location
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="Shared contact name"
+                value={mediaContactName}
+                onChange={(e) => setMediaContactName(e.target.value)}
+                className="h-8 flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="insert-contact-card-btn"
+                onClick={() =>
+                  addMessage({
+                    senderId: effectiveSenderId,
+                    type: 'contact_card',
+                    text: mediaContactName,
+                    contactName: mediaContactName,
+                    contactPhone: '+1 (415) 555-0194',
+                    timestampLabel: composerTime.trim() || '9:42 AM',
+                    readStatus: composerReceipt,
+                  })
+                }
+              >
+                + Contact
+              </Button>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <Input
+                aria-label="Link preview title"
+                value={mediaLinkTitle}
+                onChange={(e) => setMediaLinkTitle(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <div className="flex items-center gap-1.5">
+                <Input
+                  aria-label="Link preview URL"
+                  value={mediaLinkUrl}
+                  onChange={(e) => setMediaLinkUrl(e.target.value)}
+                  className="h-8 flex-1 text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="insert-link-preview-btn"
+                  onClick={() =>
+                    addMessage({
+                      senderId: effectiveSenderId,
+                      type: 'link_preview',
+                      text: mediaLinkUrl,
+                      linkUrl: mediaLinkUrl,
+                      linkTitle: mediaLinkTitle,
+                      linkDomain: 'chatforge.studio',
+                      timestampLabel: composerTime.trim() || '9:42 AM',
+                      readStatus: composerReceipt,
+                    })
+                  }
+                >
+                  + Link
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {conv.messages.some((m) => m.attachments.some((a) => a.previewDataUrl)) && (
+            <div className="space-y-1.5 rounded-xl border border-slate-200 p-2.5 text-xs dark:border-slate-800">
+              <p className="font-semibold text-slate-700 dark:text-slate-300">
+                Uploaded Media in Chat
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {conv.messages.flatMap((m) =>
+                  m.attachments
+                    .filter((a) => a.previewDataUrl)
+                    .map((a) => (
+                      <div key={a.id} className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                        <img
+                          src={a.previewDataUrl}
+                          alt={a.caption || 'Chat upload'}
+                          className="h-16 w-full object-cover"
+                        />
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          )}
         </TabsContent>
 
         {/* TAB 4: TEMPLATES */}
@@ -1167,7 +1437,312 @@ export function LeftEditorPanel({
           ))}
         </TabsContent>
 
-        {/* TAB 5: ANIMATION */}
+        {/* TAB 5: REUSABLE CHARACTER LIBRARY */}
+        <TabsContent value="characters" className="flex-1 space-y-3 overflow-y-auto p-3.5" data-testid="character-library-panel">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newCharName.trim()) return;
+              const existing = editingCharId
+                ? characters.find((c) => c.id === editingCharId)
+                : undefined;
+              await saveCharacter({
+                id:
+                  editingCharId ||
+                  `char_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                characterName: newCharName.trim(),
+                displayName: newCharName.trim(),
+                username:
+                  newCharHandle.trim() ||
+                  `@${newCharName.trim().toLowerCase().replace(/\s+/g, '')}`,
+                avatarDataUrl: newCharAvatarDataUrl,
+                description: newCharDesc.trim(),
+                preferredRole: newCharRole,
+                colorHex: newCharColor,
+                createdAt: existing?.createdAt,
+              });
+              setEditingCharId(null);
+              setNewCharName('');
+              setNewCharHandle('');
+              setNewCharDesc('');
+              setNewCharAvatarDataUrl(undefined);
+              setNewCharRole('contact');
+            }}
+            className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
+          >
+            <div className="flex items-center justify-between">
+              <p className="font-semibold text-slate-900 dark:text-white">
+                {editingCharId ? 'Edit Reusable Character' : 'Create Reusable Character'}
+              </p>
+              {editingCharId && (
+                <button
+                  type="button"
+                  data-testid="cancel-edit-character-btn"
+                  onClick={() => {
+                    setEditingCharId(null);
+                    setNewCharName('');
+                    setNewCharHandle('');
+                    setNewCharDesc('');
+                    setNewCharAvatarDataUrl(undefined);
+                    setNewCharRole('contact');
+                  }}
+                  className="text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              {newCharAvatarDataUrl ? (
+                <img
+                  src={newCharAvatarDataUrl}
+                  alt={newCharName || 'Character avatar'}
+                  className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-indigo-500/40"
+                />
+              ) : (
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                  style={{ backgroundColor: newCharColor }}
+                >
+                  {(newCharName || 'CH').slice(0, 2).toUpperCase()}
+                </span>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  <Camera className="h-3 w-3" />
+                  <span>{newCharAvatarDataUrl ? 'Change Avatar' : 'Upload Avatar'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    data-testid="character-avatar-upload"
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        setUploadError(null);
+                        const dataUrl = await validateImageFileUpload(file);
+                        setNewCharAvatarDataUrl(dataUrl);
+                      } catch (err) {
+                        setUploadError(
+                          err instanceof Error ? err.message : 'Invalid avatar image.'
+                        );
+                      }
+                    }}
+                  />
+                </label>
+                {newCharAvatarDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setNewCharAvatarDataUrl(undefined)}
+                    className="rounded px-1.5 py-0.5 text-[10px] text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <Input
+                aria-label="Character display name"
+                placeholder="Name (e.g. Jordan Lee)"
+                value={newCharName}
+                onChange={(e) => setNewCharName(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <Input
+                aria-label="Character username"
+                placeholder="@username"
+                value={newCharHandle}
+                onChange={(e) => setNewCharHandle(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="Character description"
+                placeholder="Role or personality bio..."
+                value={newCharDesc}
+                onChange={(e) => setNewCharDesc(e.target.value)}
+                className="h-8 flex-1 text-xs"
+              />
+              <select
+                aria-label="Character default role"
+                value={newCharRole}
+                onChange={(e) =>
+                  setNewCharRole(e.target.value as 'contact' | 'self' | 'group_member')
+                }
+                className="h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+              >
+                <option value="contact">Contact</option>
+                <option value="self">You</option>
+                <option value="group_member">Group</option>
+              </select>
+              <input
+                type="color"
+                aria-label="Character badge color"
+                value={newCharColor}
+                onChange={(e) => setNewCharColor(e.target.value)}
+                className="h-8 w-8 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5"
+              />
+            </div>
+            <Button type="submit" size="sm" variant="gradient" className="w-full" data-testid="create-character-btn">
+              <UserPlus className="h-3.5 w-3.5" />
+              {editingCharId ? 'Update Character' : 'Save Character (Free)'}
+            </Button>
+          </form>
+
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 flex-1 text-[11px]"
+              onClick={() => {
+                const blob = new Blob([JSON.stringify(characters, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'chatforge-characters.json';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 5000);
+              }}
+            >
+              Export JSON
+            </Button>
+            <label className="inline-flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900">
+              Import JSON
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  try {
+                    const parsed = JSON.parse(await f.text());
+                    if (Array.isArray(parsed)) {
+                      await importCharacters(parsed);
+                    }
+                  } catch {
+                    setUploadError('Invalid character collection JSON.');
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            {characters.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-500 dark:border-slate-800">
+                No saved characters yet. Create reusable personas here to cast them across any generator.
+              </p>
+            ) : (
+              characters.map((ch) => (
+                <div
+                  key={ch.id}
+                  data-testid={`character-card-${ch.id}`}
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {ch.avatarDataUrl ? (
+                        <img
+                          src={ch.avatarDataUrl}
+                          alt={ch.displayName}
+                          className="h-8 w-8 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                          style={{ backgroundColor: ch.colorHex }}
+                        >
+                          {ch.displayName.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900 dark:text-white">
+                          {ch.displayName}
+                        </p>
+                        <p className="truncate text-[10px] text-slate-500">
+                          {ch.username}
+                          {ch.description ? ` • ${ch.description}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Edit character ${ch.displayName}`}
+                        onClick={() => {
+                          setEditingCharId(ch.id);
+                          setNewCharName(ch.displayName);
+                          setNewCharHandle(ch.username ?? '');
+                          setNewCharDesc(ch.description ?? '');
+                          setNewCharColor(ch.colorHex || '#4F46E5');
+                          setNewCharAvatarDataUrl(ch.avatarDataUrl);
+                          setNewCharRole(ch.preferredRole);
+                        }}
+                        className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Duplicate character ${ch.displayName}`}
+                        onClick={() => void duplicateCharacter(ch.id)}
+                        className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete character ${ch.displayName}`}
+                        onClick={() => void deleteCharacter(ch.id)}
+                        className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-1 text-[10px]"
+                      onClick={() => applyCharacterToConversation(ch.id, 'contact')}
+                    >
+                      <UserCheck className="h-3 w-3" /> Use as Contact
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-1.5 text-[10px]"
+                      onClick={() => applyCharacterToConversation(ch.id, 'self')}
+                    >
+                      Use as You
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-1.5 text-[10px]"
+                      onClick={() => applyCharacterToConversation(ch.id, 'add_member')}
+                    >
+                      + Member
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </TabsContent>
+
+        {/* TAB 6: ANIMATION */}
         <TabsContent value="animation" className="flex-1 space-y-3 overflow-y-auto p-3.5" data-testid="animation-panel">
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50">
             <label className="flex items-center justify-between font-medium text-slate-800 dark:text-slate-200">
@@ -1195,6 +1770,7 @@ export function LeftEditorPanel({
           </div>
         </TabsContent>
       </Tabs>
+      <AiMagicWriteModal open={aiModalOpen} onOpenChange={setAiModalOpen} />
     </div>
   );
 }

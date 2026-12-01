@@ -327,22 +327,58 @@ export function RightAppearancePanel({
           </label>
         )}
 
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="font-medium text-slate-600 dark:text-slate-400">
+              Device Hardware
+            </span>
+            <select
+              aria-label="Device hardware selector"
+              value={project.theme.deviceType ?? (project.theme.osVariant === 'android' ? 'android' : 'iphone')}
+              onChange={(e) => setDeviceType(e.target.value as 'iphone' | 'android')}
+              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="iphone">iPhone (iOS)</option>
+              <option value="android">Android</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="font-medium text-slate-600 dark:text-slate-400">
+              Screen Presentation
+            </span>
+            <select
+              aria-label="Customize device frame"
+              value={project.exportSettings.deviceFrame}
+              onChange={(e) => setDeviceFrame(e.target.value as DeviceFramePreset)}
+              className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value={project.theme.deviceType === 'android' ? 'pixel_9' : 'iphone_16_pro'}>
+                Device Frame
+              </option>
+              <option value="none">Edge-to-Edge Screen</option>
+            </select>
+          </label>
+        </div>
+
         <label className="block space-y-1">
           <span className="font-medium text-slate-600 dark:text-slate-400">
-            Screen Presentation
+            Status Bar Cutout Style
           </span>
           <select
-            aria-label="Customize device frame"
-            value={project.exportSettings.deviceFrame}
-            onChange={(e) => setDeviceFrame(e.target.value as DeviceFramePreset)}
+            aria-label="Status bar notch style"
+            value={project.theme.statusBar.notchStyle}
+            onChange={(e) =>
+              updateStatusBar({
+                notchStyle: e.target.value as 'dynamic_island' | 'notch' | 'punch_hole' | 'none',
+              })
+            }
             className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
           >
-            <option value={project.theme.deviceType === 'android' ? 'pixel_9' : 'iphone_16_pro'}>
-              {project.theme.deviceType === 'android'
-                ? 'Android Device Frame'
-                : 'iPhone Device Frame'}
-            </option>
-            <option value="none">Edge-to-Edge Screen Only</option>
+            <option value="dynamic_island">iPhone Dynamic Island</option>
+            <option value="notch">Classic Notch</option>
+            <option value="punch_hole">Android Punch-Hole</option>
+            <option value="none">Clean (No Cutout)</option>
           </select>
         </label>
 
@@ -504,6 +540,33 @@ export function RightAppearancePanel({
                   <option value={0}>Off</option>
                 </select>
               </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-slate-800">
+                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  Charging
+                </span>
+                <Switch
+                  aria-label="Battery charging indicator"
+                  checked={project.theme.statusBar.isCharging}
+                  onCheckedChange={(isCharging) => updateStatusBar({ isCharging })}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-slate-800">
+                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                  24h Clock
+                </span>
+                <Switch
+                  aria-label="Use 24-hour clock"
+                  checked={project.theme.typography.use24HourClock}
+                  onCheckedChange={(use24HourClock) =>
+                    updateTheme({
+                      typography: { ...project.theme.typography, use24HourClock },
+                    })
+                  }
+                />
+              </div>
             </div>
           </div>
         )}

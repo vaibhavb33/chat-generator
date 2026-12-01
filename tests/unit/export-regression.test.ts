@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { exportMockupElement } from '@/core/export/exportEngine';
+import {
+  exportBatchProjectsZip,
+  exportCarouselZip,
+  exportMockupElement,
+} from '@/core/export/exportEngine';
 import { exportAnimatedChatVideo } from '@/core/export/videoExporter';
 import { createSeedProject } from '@/core/engine/seedData';
 import type { ExportSettings } from '@/core/types';
@@ -143,5 +147,100 @@ describe('Export Engine Regression Suite (iPhone & Android, Dark & Light)', () =
     expect(progressUpdates[progressUpdates.length - 1].pct).toBe(100);
     expect(res.widthPx).toBeGreaterThan(0);
     expect(res.heightPx).toBeGreaterThan(0);
+  });
+
+  it('exports unlimited multi-slide Carousel ZIPs with uniform dimensions and tracks partial slide failures', async () => {
+    const surface = createMockPreviewSurface(393, 680);
+    const project = createSeedProject('whatsapp-chat');
+    const settings: ExportSettings = {
+      format: 'png',
+      scaleFactor: 2,
+      deviceFrame: 'iphone_16_pro',
+      backgroundMode: 'platform',
+      captureScope: 'viewport',
+      printFriendlyMonochrome: false,
+      quality: 0.92,
+      aspectRatioPreset: '4:5',
+    };
+
+    const slides = Array.from({ length: 5 }, (_, idx) => ({
+      id: `s_${idx + 1}`,
+      title: `Slide ${idx + 1}`,
+      messageStartIndex: idx,
+      messageEndIndex: idx + 1,
+    }));
+
+    const preparedIds: string[] = [];
+    const progressCalls: Array<{ done: number; total: number; failed: string[] }> = [];
+
+    const res = await exportCarouselZip(
+      surface,
+      settings,
+      project,
+      slides,
+      (done, total, failed) => progressCalls.push({ done, total, failed }),
+      {
+        prepareSlide: async (slide) => {
+          preparedIds.push(slide.id);
+          if (slide.id === 's_3') {
+            throw new Error('Simulated slide render failure');
+          }
+        },
+      }
+    );
+
+    expect(preparedIds).toEqual(['s_1', 's_2', 's_3', 's_4', 's_5']);
+    expect(res.mimeType).toBe('application/zip');
+    expect(res.filename).toContain('-carousel-4-slides.zip');
+    expect(res.widthPx).toBe(786);
+    expect(res.heightPx).toBe(Math.round((786 * 5) / 4));
+    expect(res.failedItems).toEqual(['Slide 3']);
+    expect(progressCalls[progressCalls.length - 1]).toEqual({
+      done: 5,
+      total: 5,
+      failed: ['Slide 3'],
+    });
+  });
+
+  it('exports Batch PNG ZIP invoking per-item preparation and recording failed items without stopping batch', async () => {
+    const surface = createMockPreviewSurface(393, 680);
+    const project = createSeedProject('whatsapp-chat');
+    const settings: ExportSettings = {
+      format: 'png',
+      scaleFactor: 2,
+      deviceFrame: 'iphone_16_pro',
+      backgroundMode: 'solid',
+      captureScope: 'viewport',
+      printFriendlyMonochrome: false,
+      quality: 0.92,
+      aspectRatioPreset: '1:1',
+    };
+
+    const items = [
+      { id: 'i1', title: 'Launch Thread', colorScheme: 'light' as const, projectSnapshot: project },
+      { id: 'i2', title: 'Broken Thread', colorScheme: 'dark' as const, projectSnapshot: project },
+      { id: 'i3', title: 'Support Thread', colorScheme: 'dark' as const, projectSnapshot: project },
+    ];
+
+    const prepared: string[] = [];
+    const { output, failedItems } = await exportBatchProjectsZip(
+      surface,
+      settings,
+      items,
+      undefined,
+      {
+        prepareItem: async (item) => {
+          prepared.push(`${item.id}-${item.colorScheme}`);
+          if (item.id === 'i2') throw new Error('Simulated DOM failure');
+        },
+      }
+    );
+
+    expect(prepared).toEqual(['i1-light', 'i2-dark', 'i3-dark']);
+    expect(failedItems).toEqual(['Broken Thread (dark)']);
+    expect(output.mimeType).toBe('application/zip');
+    expect(output.filename).toBe('chatforge-batch-export-2-files.zip');
+    expect(output.widthPx).toBe(2);
+    expect(output.heightPx).toBe(3);
   });
 });

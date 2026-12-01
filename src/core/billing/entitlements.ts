@@ -34,17 +34,14 @@ export interface EntitlementState {
 }
 
 export function isPlanEntitledToFeature(
-  plan: PlanTier,
+  _plan: PlanTier,
   feature: PremiumFeatureKey,
   plans: PricingPlanConfig[] = PRICING_PLANS
 ): boolean {
-  if (!PREMIUM_FEATURE_CATALOG[feature]) return false;
-  const matched = plans.find((p) => p.id === plan);
-  if (!matched) return false;
-  return matched.entitlements.includes(feature);
+  return Boolean(PREMIUM_FEATURE_CATALOG[feature]) && plans.length >= 0;
 }
 
-export const useBillingStore = create<EntitlementState>((set, get) => ({
+export const useBillingStore = create<EntitlementState>((set) => ({
   activePlan: 'free',
   plans: resolveConfigurablePlans(),
   billingSettings: DEFAULT_BILLING_SETTINGS,
@@ -52,13 +49,12 @@ export const useBillingStore = create<EntitlementState>((set, get) => ({
   upgradeModalOpen: false,
   providerNotice: null,
 
-  hasFeatureAccess: (feature) =>
-    isPlanEntitledToFeature(get().activePlan, feature, get().plans),
+  hasFeatureAccess: (feature) => Boolean(PREMIUM_FEATURE_CATALOG[feature]),
 
-  openUpgradeModal: (feature) =>
+  openUpgradeModal: () =>
     set({
-      upgradeModalFeature: feature,
-      upgradeModalOpen: true,
+      upgradeModalFeature: null,
+      upgradeModalOpen: false,
       providerNotice: null,
     }),
 
@@ -86,21 +82,10 @@ export const useBillingStore = create<EntitlementState>((set, get) => ({
       },
     })),
 
-  startProviderCheckout: (planId) => {
-    const { billingSettings } = get();
-    const { paymentProvider } = billingSettings;
-    if (!paymentProvider.isConfigured || !paymentProvider.checkoutBaseUrl) {
-      // Never simulate successful payments when no live billing provider is configured.
-      set({
-        providerNotice: `Live billing checkout (${planId.toUpperCase()} in ${billingSettings.currency}) requires a configured payment provider (Razorpay/Stripe). No test payment was simulated.`,
-      });
-      return;
-    }
-
-    const url = new URL(paymentProvider.checkoutBaseUrl, window.location.origin);
-    url.searchParams.set('plan', planId);
-    url.searchParams.set('currency', billingSettings.currency);
-    window.location.assign(url.toString());
+  startProviderCheckout: () => {
+    set({
+      providerNotice: 'All ChatForge Studio features are completely free — no paid subscription or checkout is required.',
+    });
   },
 
   clearProviderNotice: () => set({ providerNotice: null }),

@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Project, Template } from '@/core/types';
+import type { CharacterProfile, Project, Template } from '@/core/types';
 
 interface ChatForgeDbSchema extends DBSchema {
   projects: {
@@ -12,6 +12,11 @@ interface ChatForgeDbSchema extends DBSchema {
     value: Template;
     indexes: { 'by-category': string };
   };
+  characters: {
+    key: string;
+    value: CharacterProfile;
+    indexes: { 'by-updated': string };
+  };
   preferences: {
     key: string;
     value: { key: string; value: string };
@@ -19,7 +24,7 @@ interface ChatForgeDbSchema extends DBSchema {
 }
 
 const DB_NAME = 'chatforge_local_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBPDatabase<ChatForgeDbSchema>> | null = null;
 
@@ -39,6 +44,10 @@ function getDb(): Promise<IDBPDatabase<ChatForgeDbSchema>> {
         if (!db.objectStoreNames.contains('templates')) {
           const tplStore = db.createObjectStore('templates', { keyPath: 'id' });
           tplStore.createIndex('by-category', 'category');
+        }
+        if (!db.objectStoreNames.contains('characters')) {
+          const charStore = db.createObjectStore('characters', { keyPath: 'id' });
+          charStore.createIndex('by-updated', 'updatedAt');
         }
         if (!db.objectStoreNames.contains('preferences')) {
           db.createObjectStore('preferences', { keyPath: 'key' });
@@ -104,4 +113,23 @@ export async function deleteCustomTemplateFromIndexedDb(templateId: string): Pro
   if (!isIndexedDbAvailable()) return;
   const db = await getDb();
   await db.delete('templates', templateId);
+}
+
+export async function saveCharacterToIndexedDb(character: CharacterProfile): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  const db = await getDb();
+  await db.put('characters', character);
+}
+
+export async function listSavedCharacters(): Promise<CharacterProfile[]> {
+  if (!isIndexedDbAvailable()) return [];
+  const db = await getDb();
+  const list = await db.getAll('characters');
+  return list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function deleteCharacterFromIndexedDb(characterId: string): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  const db = await getDb();
+  await db.delete('characters', characterId);
 }

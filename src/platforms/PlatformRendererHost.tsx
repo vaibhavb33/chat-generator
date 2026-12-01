@@ -483,9 +483,11 @@ export function PlatformRendererHost({
             isDiscordDesktop ? 'max-w-[780px]' : 'max-w-[440px]'
           )}
           style={
-            ui.isTimelineOpen && project.timeline.videoOptions?.backgroundCss
-              ? { background: project.timeline.videoOptions.backgroundCss }
-              : undefined
+            ui.previewBackdropCss
+              ? { background: ui.previewBackdropCss }
+              : ui.isTimelineOpen && project.timeline.videoOptions?.backgroundCss
+                ? { background: project.timeline.videoOptions.backgroundCss }
+                : undefined
           }
         >
           <DeviceFrame
